@@ -1,0 +1,152 @@
+* {
+  box-sizing: border-box;
+}
+
+body {
+  margin: 0;
+  font-family: system-ui, -apple-system, "Segoe UI", sans-serif;
+  background: #0f1115;
+  color: #e8e8ea;
+  font-size: 14px;
+}
+
+.app {
+  display: grid;
+  grid-template-columns: 280px 1fr 380px;
+  gap: 12px;
+  padding: 12px;
+  min-height: 100vh;
+}
+
+.panel {
+  background: #171a21;
+  border: 1px solid #262b36;
+  border-radius: 8px;
+  padding: 12px;
+  overflow: auto;
+}
+
+.panel h2 {
+  margin: 0 0 10px;
+  font-size: 14px;
+  color: #9aa4b2;
+  font-weight: 600;
+}
+
+.row {
+  display: flex;
+  gap: 8px;
+  align-items: center;
+}
+
+.stack {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+button {
+  background: #2b6cf6;
+  color: white;
+  border: 0;
+  border-radius: 6px;
+  padding: 7px 10px;
+  cursor: pointer;
+  font-size: 13px;
+}
+
+button.secondary {
+  background: #2a2f3a;
+}
+
+button:disabled {
+  opacity: 0.5;
+  cursor: not-allowed;
+}
+
+textarea,
+input {
+  width: 100%;
+  background: #0f1115;
+  border: 1px solid #2a2f3a;
+  color: #e8e8ea;
+  border-radius: 6px;
+  padding: 8px;
+  font: inherit;
+  resize: vertical;
+}
+
+.project {
+  border: 1px solid #262b36;
+  border-radius: 6px;
+  padding: 8px;
+  margin-bottom: 8px;
+  cursor: pointer;
+}
+
+.project.active {
+  border-color: #2b6cf6;
+  background: #1b2230;
+}
+
+.muted {
+  color: #8b95a5;
+  font-size: 12px;
+}
+
+.error {
+  color: #ff6b6b;
+  white-space: pre-wrap;
+}
+
+.notice {
+  color: #62d26f;
+}
+
+.steps {
+  list-style: none;
+  padding: 0;
+  margin: 0;
+}
+
+.steps li {
+  padding: 6px 8px;
+  border-left: 3px solid #2a2f3a;
+  margin-bottom: 4px;
+  color: #9aa4b2;
+}
+
+.steps li.done {
+  border-left-color: #2b6cf6;
+  color: #e8e8ea;
+}
+
+.steps li.current {
+  border-left-color: #62d26f;
+  background: #1b2230;
+}
+
+.events {
+  font-family: ui-monospace, Consolas, monospace;
+  font-size: 12px;
+  max-height: 340px;
+  overflow: auto;
+  background: #0f1115;
+  border: 1px solid #262b36;
+  border-radius: 6px;
+  padding: 8px;
+}
+
+.events div {
+  margin-bottom: 4px;
+  white-space: pre-wrap;
+  word-break: break-all;
+}
+
+iframe {
+  width: 100%;
+  height: 60vh;
+  border: 1px solid #262b36;
+  border-radius: 6px;
+  background: white;
+}

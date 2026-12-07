@@ -1,0 +1,10 @@
+{
+  "id": "flow-new-game",
+  "kind": "platform-flow",
+  "layer": "platform",
+  "entry": "./index.js",
+  "params": {
+    "action": "create",
+    "label": "新建项目"
+  }
+}

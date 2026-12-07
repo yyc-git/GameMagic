@@ -1,0 +1,10 @@
+{
+  "id": "game-ui-home",
+  "kind": "game-ui",
+  "layer": "game",
+  "entry": "./index.js",
+  "params": {
+    "page": "home",
+    "title": "首页"
+  }
+}

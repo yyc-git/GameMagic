@@ -1,0 +1,10 @@
+{
+  "id": "flow-run-game",
+  "kind": "platform-flow",
+  "layer": "platform",
+  "entry": "./index.js",
+  "params": {
+    "action": "run",
+    "label": "运行游戏"
+  }
+}

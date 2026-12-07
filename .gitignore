@@ -10,3 +10,4 @@ build/
 .gamemagic/events/
 .gamemagic/checkpoints/
 .gamemagic/notes/
+.opencode-brief-*.md
