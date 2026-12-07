@@ -6,7 +6,6 @@ export type GmEventType =
   | "run.started"
   | "project.created"
   | "project.revoked"
-  | "project.removed"
   | "error.create"
   | "error.run"
   | "error.deploy";

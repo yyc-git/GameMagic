@@ -32,11 +32,14 @@ function App() {
   const selectedRef = useRef("");
   selectedRef.current = selected;
 
-  async function refreshProjects(): Promise<void> {
+  async function refreshProjects(): Promise<Project[]> {
     try {
-      setProjects(await api<Project[]>("/api/projects"));
+      const list = await api<Project[]>("/api/projects");
+      setProjects(list);
+      return list;
     } catch (err) {
       setError(err instanceof Error ? err.message : String(err));
+      return [];
     }
   }
 
@@ -79,6 +82,16 @@ function App() {
         }
         if (data.event.type === "project.created" || data.event.type === "task.done") {
           void refreshProjects();
+        }
+        if (data.event.type === "project.revoked" || data.event.type === "task.undo") {
+          void refreshProjects();
+          if (data.projectId === selectedRef.current) {
+            setSelected("");
+            setEvents([]);
+            selectedRef.current = "";
+            setRunUrl("");
+            setFallbackUrl("");
+          }
         }
       } catch {
         // ignore malformed frames
@@ -157,7 +170,14 @@ function App() {
     try {
       await post(`/api/projects/${encodeURIComponent(id)}/undo`);
       setNotice("已撤销上一步");
-      await loadEvents(id);
+      const list = await refreshProjects();
+      if (list.some((project) => project.id === id)) {
+        await loadEvents(id);
+      } else {
+        setSelected("");
+        setEvents([]);
+        selectedRef.current = "";
+      }
       if (runUrl) {
         setRunUrl("");
       }

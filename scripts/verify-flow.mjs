@@ -1,7 +1,9 @@
 import { spawn, spawnSync } from "node:child_process";
+import { createRequire } from "node:module";
 import * as fs from "node:fs";
 import * as path from "node:path";
 
+const require = createRequire(import.meta.url);
 const repo = process.cwd();
 const stamp = Date.now();
 const projectsRoot = path.join(repo, ".tmp", `verify-flow-${stamp}`);
@@ -112,7 +114,33 @@ async function json(url, init) {
   return body;
 }
 
+function smokeTcbExecutable() {
+  const deployModule = require(path.join(repo, "platform-modules", "flow-deploy", "index.js"));
+  const entry = deployModule.resolveTcbEntry();
+  if (!entry) {
+    fail(`${deployModule.TCB_ENTRY_HINT}\n安装指引: npm i -g @cloudbase/cli`);
+  }
+  console.log("tcb entry: " + entry);
+
+  const version = spawnSync(process.execPath, [entry, "--version"], {
+    encoding: "utf8",
+    timeout: 30000,
+    windowsHide: true
+  });
+  const output = `${version.stdout || ""}${version.stderr || ""}`.trim();
+  if (version.error || version.status !== 0 || !/\d+\.\d+\.\d+/.test(output)) {
+    fail(
+      `tcb --version 冒烟失败: status=${version.status} error=${
+        version.error?.message || ""
+      } output=${output}`
+    );
+  }
+  const versionLine = output.split(/\r?\n/).find((line) => /\d+\.\d+\.\d+/.test(line));
+  console.log("tcb version: " + (versionLine || output));
+}
+
 async function main() {
+  smokeTcbExecutable();
   await waitForDaemon();
 
   const created = await json(base + "/api/projects", {
@@ -214,7 +242,9 @@ async function main() {
   }
 
   killPid(runResult.pid);
-  console.log("PASS flow: create -> events -> run -> deploy(dry) -> undo(index/events/revoked)");
+  console.log(
+    "PASS flow: tcb --version (real) -> create -> events -> run -> deploy(dry) -> undo(index/events/revoked)"
+  );
 }
 
 main()
