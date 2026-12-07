@@ -1,19 +1,14 @@
+import type { GmEvent, GmEventType } from "gm-shared";
+
 export interface Store {
   root: string;
   metaDir: string;
 }
 
-export interface KernelEvent {
-  seq: number;
-  v: 1;
-  ts: string;
-  actor: string;
-  type: string;
-  payload: Record<string, unknown>;
-}
+export type KernelEvent = GmEvent;
 
 export interface EventInput {
-  type: string;
+  type: GmEventType;
   payload?: Record<string, unknown>;
   actor?: string;
   ts?: string;

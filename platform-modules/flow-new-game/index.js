@@ -1,14 +1,38 @@
 const fs = require("node:fs");
 const path = require("node:path");
 
-function replaceInTree(dir, metaDir, from, to) {
+function escapeHtml(value) {
+  return String(value)
+    .replace(/&/g, "&amp;")
+    .replace(/</g, "&lt;")
+    .replace(/>/g, "&gt;")
+    .replace(/"/g, "&quot;")
+    .replace(/'/g, "&#39;");
+}
+
+function escapeMarkdown(value) {
+  return String(value).replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
+}
+
+function escapeForFile(file, value) {
+  const ext = path.extname(file).toLowerCase();
+  if (ext === ".html" || ext === ".htm") {
+    return escapeHtml(value);
+  }
+  if (ext === ".md" || ext === ".markdown") {
+    return escapeMarkdown(value);
+  }
+  return value;
+}
+
+function replaceInTree(dir, metaDir, from, rawValue) {
   for (const ent of fs.readdirSync(dir, { withFileTypes: true })) {
     if (ent.name === metaDir || ent.name === "node_modules") {
       continue;
     }
     const full = path.join(dir, ent.name);
     if (ent.isDirectory()) {
-      replaceInTree(full, metaDir, from, to);
+      replaceInTree(full, metaDir, from, rawValue);
       continue;
     }
     if (!ent.isFile()) {
@@ -16,6 +40,7 @@ function replaceInTree(dir, metaDir, from, to) {
     }
     const text = fs.readFileSync(full, "utf8");
     if (text.includes(from)) {
+      const to = escapeForFile(full, rawValue);
       fs.writeFileSync(full, text.split(from).join(to), "utf8");
     }
   }

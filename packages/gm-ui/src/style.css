@@ -121,6 +121,12 @@ input {
   color: #e8e8ea;
 }
 
+.steps li.undone {
+  border-left-color: #a06a2a;
+  color: #c9a26a;
+  text-decoration: line-through;
+}
+
 .steps li.current {
   border-left-color: #62d26f;
   background: #1b2230;

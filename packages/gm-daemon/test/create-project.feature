@@ -7,3 +7,5 @@ Feature: 项目生命周期
     And 事件流至少有一条记录
     When 我撤销一步
     Then index.html 应回退为占位符
+    And 项目应不在项目列表中
+    And 事件流应包含 task.undo 且 index 与快照步号一致

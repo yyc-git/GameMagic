@@ -1,5 +1,4 @@
-import { exec } from "node:child_process";
-import { spawnSync } from "node:child_process";
+import { exec, spawnSync } from "node:child_process";
 import * as fs from "node:fs";
 import * as path from "node:path";
 import {
@@ -11,25 +10,18 @@ import {
   saveTask,
   snapshot,
   undo as kernelUndo
-} from "../../gm-kernel/src";
-import type { KernelEvent, Store, TaskState } from "../../gm-kernel/src";
+} from "gm-kernel";
+import type { KernelEvent, Store, TaskState } from "gm-kernel";
 import type {
   GmEvent,
+  GmEventType,
   HealthResponse,
   HermesStatus,
   ProjectSummary,
   RunResult,
   ShipResult
-} from "../../gm-shared/src";
+} from "gm-shared";
 import { moduleRoots, META_DIR, projectsRoot, templateDir } from "./config";
-
-interface FlowAction {
-  create: "create";
-  run: "run";
-  ship: "ship";
-}
-
-export const ACTION: FlowAction = { create: "create", run: "run", ship: "ship" };
 
 interface SseClient {
   write: (chunk: string) => void;
@@ -81,7 +73,25 @@ export function killChildren(): void {
   children.clear();
 }
 
+export function assertProjectId(projectId: string): void {
+  if (
+    !projectId ||
+    /[\u0000-\u001f]/.test(projectId) ||
+    projectId.includes("..") ||
+    /[/\\:]/.test(projectId)
+  ) {
+    throw new Error("项目 id 不合法");
+  }
+  const base = path.resolve(projectsRoot());
+  const resolved = path.resolve(base, projectId);
+  const rel = path.relative(base, resolved);
+  if (rel === "" || rel === ".." || rel.startsWith(".." + path.sep) || path.isAbsolute(rel)) {
+    throw new Error("项目 id 不合法");
+  }
+}
+
 export function storeFor(projectId: string): Store {
+  assertProjectId(projectId);
   return { root: path.join(projectsRoot(), projectId), metaDir: META_DIR };
 }
 
@@ -108,6 +118,16 @@ function readConfig(projectId: string): Record<string, unknown> {
   }
 }
 
+function writeConfig(projectId: string, config: Record<string, unknown>): void {
+  const metaDir = path.join(storeFor(projectId).root, META_DIR);
+  fs.mkdirSync(metaDir, { recursive: true });
+  fs.writeFileSync(path.join(metaDir, "config.json"), JSON.stringify(config, null, 2), "utf8");
+}
+
+function isRevoked(projectId: string): boolean {
+  return readConfig(projectId).revoked === true;
+}
+
 export function listProjects(): ProjectSummary[] {
   const root = projectsRoot();
   if (!fs.existsSync(root)) {
@@ -115,14 +135,20 @@ export function listProjects(): ProjectSummary[] {
   }
   const out: ProjectSummary[] = [];
   for (const ent of fs.readdirSync(root, { withFileTypes: true })) {
-    if (!ent.isDirectory()) {
+    if (!ent.isDirectory() || ent.name.startsWith(".")) {
       continue;
     }
     const meta = path.join(root, ent.name, META_DIR);
     if (!fs.existsSync(meta)) {
       continue;
     }
+    if (!fs.existsSync(path.join(meta, "config.json"))) {
+      continue;
+    }
     const config = readConfig(ent.name);
+    if (config.revoked === true) {
+      continue;
+    }
     const stat = fs.statSync(path.join(root, ent.name));
     out.push({
       id: ent.name,
@@ -146,7 +172,7 @@ function buildContext(data: {
   requirement?: string;
 }): Record<string, unknown> {
   const store = storeFor(data.id);
-  const append = (type: string, payload: Record<string, unknown> = {}, actor = "platform") => {
+  const append = (type: GmEventType, payload: Record<string, unknown> = {}, actor = "platform") => {
     const event = appendEvent(store, { type, payload, actor });
     broadcast(data.id, event);
     return event;
@@ -189,6 +215,40 @@ function runFlow(action: string, data: {
   return Promise.resolve(mod.run(buildContext(data)));
 }
 
+export function flowRoute(action: string): string | null {
+  const found = loadModules(moduleRoots()).find((item) => {
+    if (item.manifest.kind !== "platform-flow") {
+      return false;
+    }
+    const params = item.manifest.params as Record<string, unknown> | undefined;
+    return params?.action === action && typeof params?.route === "string";
+  });
+  if (!found) {
+    return null;
+  }
+  return String((found.manifest.params as Record<string, unknown>).route);
+}
+
+function recordCreateError(projectId: string | null, message: string): void {
+  try {
+    let store: Store = { root: projectsRoot(), metaDir: META_DIR };
+    if (projectId) {
+      const candidate = storeFor(projectId);
+      if (fs.existsSync(candidate.root)) {
+        store = candidate;
+      }
+    }
+    const event = appendEvent(store, {
+      type: "error.create",
+      actor: "user",
+      payload: { projectId: projectId ?? "", message }
+    });
+    broadcast(projectId ?? "", event);
+  } catch {
+    // best effort: do not mask the original validation error
+  }
+}
+
 export async function createProject(input: {
   name: string;
   requirement: string;
@@ -196,21 +256,33 @@ export async function createProject(input: {
   const name = String(input.name || "").trim();
   const requirement = String(input.requirement || "");
   if (!name) {
+    recordCreateError(null, "缺少项目名");
     throw new Error("缺少项目名");
   }
+  let id: string;
+  try {
+    id = toProjectId(name);
+  } catch (err) {
+    recordCreateError(null, err instanceof Error ? err.message : String(err));
+    throw err;
+  }
   if (!requirement.trim()) {
+    recordCreateError(id, "缺少需求描述");
     throw new Error("缺少需求描述");
   }
-  const id = toProjectId(name);
   if (fs.existsSync(storeFor(id).root)) {
+    recordCreateError(id, `项目已存在: ${id}`);
     throw new Error(`项目已存在: ${id}`);
   }
-  await runFlow(ACTION.create, { id, name, requirement });
+  await runFlow("create", { id, name, requirement });
   return { id, name };
 }
 
 export async function runProject(projectId: string): Promise<RunResult> {
-  const result = (await runFlow(ACTION.run, { id: projectId })) as RunResult;
+  if (isRevoked(projectId)) {
+    throw new Error("项目已撤销，无法运行");
+  }
+  const result = (await runFlow("run", { id: projectId })) as RunResult;
   if (!result || !result.url) {
     throw new Error("运行流程没有返回 URL");
   }
@@ -218,7 +290,10 @@ export async function runProject(projectId: string): Promise<RunResult> {
 }
 
 export async function shipProject(projectId: string): Promise<ShipResult> {
-  return (await runFlow(ACTION.ship, { id: projectId })) as ShipResult;
+  if (isRevoked(projectId)) {
+    throw new Error("项目已撤销，无法部署");
+  }
+  return (await runFlow("ship", { id: projectId })) as ShipResult;
 }
 
 export function undoProject(projectId: string): TaskState {
@@ -227,13 +302,27 @@ export function undoProject(projectId: string): TaskState {
   if (!task) {
     throw new Error("没有可撤销的任务");
   }
+  const fromStep = task.index;
+  const cp = task.checkpoints[task.checkpoints.length - 1];
+  const undoneSteps = cp ? task.steps.slice(cp.step + 1, fromStep + 1) : [];
   const next = kernelUndo(store, task);
   const event = appendEvent(store, {
     type: "task.undo",
     actor: "user",
-    payload: { index: next.index, steps: next.steps }
+    payload: { fromStep, toStep: next.index, undoneSteps }
   });
   broadcast(projectId, event);
+  if (next.checkpoints.length === 0) {
+    const config = readConfig(projectId);
+    config.revoked = true;
+    writeConfig(projectId, config);
+    const revoked = appendEvent(store, {
+      type: "project.revoked",
+      actor: "user",
+      payload: { id: projectId }
+    });
+    broadcast(projectId, revoked);
+  }
   return next;
 }
 

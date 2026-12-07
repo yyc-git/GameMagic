@@ -170,14 +170,51 @@ async function main() {
     fail("deploy (dry-run) did not return ok + url");
   }
 
-  await json(`${base}/api/projects/${encodeURIComponent(created.id)}/undo`, { method: "POST" });
+  const taskPath = path.join(projectDir, ".gamemagic", "task.json");
+  const taskBefore = JSON.parse(fs.readFileSync(taskPath, "utf8"));
+  const checkpoint = taskBefore.checkpoints[taskBefore.checkpoints.length - 1];
+  if (!checkpoint) {
+    fail("no checkpoint recorded before undo");
+  }
+
+  const undoResult = await json(`${base}/api/projects/${encodeURIComponent(created.id)}/undo`, {
+    method: "POST"
+  });
+  if (undoResult.index !== checkpoint.step) {
+    fail(`undo index ${undoResult.index} != restored snapshot step ${checkpoint.step}`);
+  }
   const rolledBack = fs.readFileSync(indexPath, "utf8");
   if (!rolledBack.includes("{{REQUIREMENT}}")) {
     fail("undo did not restore the placeholder in index.html");
   }
 
+  const eventsAfter = await json(`${base}/api/projects/${encodeURIComponent(created.id)}/events`);
+  const undoEvent = eventsAfter.find((item) => item.type === "task.undo");
+  if (!undoEvent) {
+    fail("event stream has no task.undo event");
+  }
+  if (undoEvent.payload.toStep !== checkpoint.step) {
+    fail("task.undo toStep does not match the restored snapshot step");
+  }
+  const undoneSteps = undoEvent.payload.undoneSteps || [];
+  if (!undoneSteps.includes("replace-requirement") || !undoneSteps.includes("init-meta")) {
+    fail("task.undo does not list the reverted steps");
+  }
+
+  const listed = await json(`${base}/api/projects`);
+  if (listed.some((item) => item.id === created.id)) {
+    fail("revoked project is still listed after undoing its creation");
+  }
+
+  const runAfterUndo = await fetch(`${base}/api/projects/${encodeURIComponent(created.id)}/run`, {
+    method: "POST"
+  });
+  if (runAfterUndo.ok) {
+    fail("run should be rejected after the project was revoked");
+  }
+
   killPid(runResult.pid);
-  console.log("PASS flow: create -> events -> run -> deploy(dry) -> undo");
+  console.log("PASS flow: create -> events -> run -> deploy(dry) -> undo(index/events/revoked)");
 }
 
 main()

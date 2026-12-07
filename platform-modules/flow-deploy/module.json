@@ -5,6 +5,7 @@
   "entry": "./index.js",
   "params": {
     "action": "ship",
+    "route": "deploy",
     "label": "部署到 CloudBase",
     "envId": "meta3d-local-9gacdhjl439cff76"
   }

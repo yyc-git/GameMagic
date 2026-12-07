@@ -1,6 +1,6 @@
 import * as fs from "node:fs";
 import * as path from "node:path";
-import { restore } from "./checkpoints";
+import { listCheckpoints, restore } from "./checkpoints";
 import { Store, TaskState } from "./types";
 
 function taskPath(store: Store): string {
@@ -35,8 +35,12 @@ export function undo(store: Store, task: TaskState): TaskState {
   if (!cp) {
     throw new Error("nothing to undo");
   }
+  const target = listCheckpoints(store).find((item) => item.seq === cp.seq);
   restore(store, cp.seq);
+  if (target) {
+    fs.rmSync(target.dir, { recursive: true, force: true });
+  }
   task.checkpoints.pop();
-  task.index = Math.max(task.index - 1, 0);
+  task.index = cp.step;
   return saveTask(store, task);
 }

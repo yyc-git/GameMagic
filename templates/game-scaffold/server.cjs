@@ -5,6 +5,11 @@ const path = require("node:path");
 const root = __dirname;
 const port = Number(process.env.PORT || 43200);
 
+function isWithin(base, file) {
+  const rel = path.relative(base, file);
+  return rel === "" || (rel !== ".." && !rel.startsWith(".." + path.sep) && !path.isAbsolute(rel));
+}
+
 const types = {
   ".html": "text/html; charset=utf-8",
   ".js": "text/javascript; charset=utf-8",
@@ -17,7 +22,7 @@ http
     const urlPath = decodeURIComponent((req.url || "/").split("?")[0]);
     const relative = urlPath === "/" ? "index.html" : urlPath.replace(/^\/+/, "");
     const file = path.resolve(root, relative);
-    if (!file.startsWith(root) || !fs.existsSync(file) || !fs.statSync(file).isFile()) {
+    if (!isWithin(root, file) || !fs.existsSync(file) || !fs.statSync(file).isFile()) {
       res.writeHead(404, { "Content-Type": "text/plain; charset=utf-8" });
       res.end("not found");
       return;

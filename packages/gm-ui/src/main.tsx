@@ -1,25 +1,8 @@
 import { useEffect, useRef, useState } from "react";
 import { createRoot } from "react-dom/client";
+import type { GmEvent, HealthResponse, ProjectSummary } from "gm-shared";
 
-interface Project {
-  id: string;
-  name: string;
-  createdAt: string;
-  requirement?: string;
-}
-
-interface Event {
-  seq: number;
-  ts: string;
-  actor: string;
-  type: string;
-  payload: Record<string, unknown>;
-}
-
-interface Health {
-  ok: boolean;
-  hermes: { available: boolean; version: string };
-}
+type Project = ProjectSummary;
 
 async function api<T>(url: string, init?: RequestInit): Promise<T> {
   const res = await fetch(url, init);
@@ -38,12 +21,13 @@ function post<T>(url: string): Promise<T> {
 function App() {
   const [projects, setProjects] = useState<Project[]>([]);
   const [selected, setSelected] = useState("");
-  const [events, setEvents] = useState<Event[]>([]);
-  const [health, setHealth] = useState<Health | null>(null);
+  const [events, setEvents] = useState<GmEvent[]>([]);
+  const [health, setHealth] = useState<HealthResponse | null>(null);
   const [requirement, setRequirement] = useState("");
   const [error, setError] = useState("");
   const [notice, setNotice] = useState("");
   const [runUrl, setRunUrl] = useState("");
+  const [fallbackUrl, setFallbackUrl] = useState("");
   const [busy, setBusy] = useState(false);
   const selectedRef = useRef("");
   selectedRef.current = selected;
@@ -58,7 +42,7 @@ function App() {
 
   async function loadEvents(id: string): Promise<void> {
     try {
-      setEvents(await api<Event[]>(`/api/projects/${encodeURIComponent(id)}/events`));
+      setEvents(await api<GmEvent[]>(`/api/projects/${encodeURIComponent(id)}/events`));
     } catch (err) {
       setError(err instanceof Error ? err.message : String(err));
     }
@@ -67,6 +51,7 @@ function App() {
   function select(id: string): void {
     setSelected(id);
     setRunUrl("");
+    setFallbackUrl("");
     setNotice("");
     setError("");
     void loadEvents(id);
@@ -74,7 +59,7 @@ function App() {
 
   useEffect(() => {
     void refreshProjects();
-    api<Health>("/api/health")
+    api<HealthResponse>("/api/health")
       .then(setHealth)
       .catch((err: unknown) => setError(err instanceof Error ? err.message : String(err)));
   }, []);
@@ -83,7 +68,7 @@ function App() {
     const source = new EventSource("/api/stream");
     source.onmessage = (message) => {
       try {
-        const data = JSON.parse(message.data) as { projectId: string; event: Event };
+        const data = JSON.parse(message.data) as { projectId: string; event: GmEvent };
         if (data.projectId === selectedRef.current) {
           setEvents((prev) => {
             if (prev.some((item) => item.seq === data.event.seq && item.type === data.event.type)) {
@@ -131,6 +116,7 @@ function App() {
     try {
       const result = await post<{ url: string }>(`/api/projects/${encodeURIComponent(id)}/run`);
       setRunUrl(result.url);
+      setFallbackUrl("");
       setNotice(`运行中: ${result.url}`);
       void loadEvents(id);
     } catch (err) {
@@ -151,8 +137,10 @@ function App() {
       if (result.ok) {
         setNotice(`部署成功: ${result.url}`);
         setRunUrl(result.url.startsWith("http") ? result.url : "");
+        setFallbackUrl("");
       } else {
         setError(`${result.error || "部署失败"}\n${result.hint || ""}`);
+        setFallbackUrl(result.url || "");
       }
       void loadEvents(id);
     } catch (err) {
@@ -173,6 +161,7 @@ function App() {
       if (runUrl) {
         setRunUrl("");
       }
+      setFallbackUrl("");
     } catch (err) {
       setError(err instanceof Error ? err.message : String(err));
     } finally {
@@ -183,9 +172,23 @@ function App() {
   const current = projects.find((item) => item.id === selected);
   const started = [...events].reverse().find((event) => event.type === "task.started");
   const steps = started ? ((started.payload.steps as string[] | undefined) || []) : [];
-  const doneSteps = events
-    .filter((event) => event.type === "step.done")
-    .map((event) => event.payload.step as string);
+  const stepStatus: Record<string, "done" | "undone"> = {};
+  for (const event of events) {
+    if (event.type === "step.done" && typeof event.payload.step === "string") {
+      stepStatus[event.payload.step] = "done";
+    }
+    if (event.type === "task.undo") {
+      const undone = event.payload.undoneSteps;
+      if (Array.isArray(undone)) {
+        for (const step of undone) {
+          if (typeof step === "string") {
+            stepStatus[step] = "undone";
+          }
+        }
+      }
+    }
+  }
+  const doneSteps = steps.filter((step) => stepStatus[step] === "done");
   const currentStep = doneSteps.length ? doneSteps[doneSteps.length - 1] : steps[0];
 
   return (
@@ -208,6 +211,11 @@ function App() {
             </div>
           )}
           {error && <div className="error">{error}</div>}
+          {fallbackUrl && (
+            <a href={fallbackUrl} target="_blank" rel="noreferrer">
+              本地回退: {fallbackUrl}
+            </a>
+          )}
           {notice && <div className="notice">{notice}</div>}
         </div>
 
@@ -267,10 +275,16 @@ function App() {
         {steps.length === 0 && <div className="muted">选择项目后显示步骤时间线</div>}
         <ul className="steps">
           {steps.map((step) => {
-            const done = doneSteps.includes(step);
+            const status = stepStatus[step];
             return (
-              <li key={step} className={`${done ? "done" : ""} ${step === currentStep ? "current" : ""}`}>
+              <li
+                key={step}
+                className={`${status === "done" ? "done" : ""} ${
+                  status === "undone" ? "undone" : ""
+                } ${step === currentStep ? "current" : ""}`}
+              >
                 {step}
+                {status === "undone" ? "（已撤销）" : ""}
               </li>
             );
           })}
@@ -287,13 +301,24 @@ function App() {
 
       <section className="panel">
         <h2>运行预览</h2>
-        {!runUrl && <div className="muted">点击项目上的「运行」后在这里预览</div>}
+        {!runUrl && !fallbackUrl && (
+          <div className="muted">点击项目上的「运行」后在这里预览</div>
+        )}
         {runUrl && (
           <div className="stack">
             <a href={runUrl} target="_blank" rel="noreferrer">
               打开新窗口
             </a>
             <iframe src={runUrl} title="运行预览" />
+          </div>
+        )}
+        {fallbackUrl && (
+          <div className="stack" style={{ marginTop: 8 }}>
+            <div className="muted">部署失败，已回退到本地静态文件：</div>
+            <a href={fallbackUrl} target="_blank" rel="noreferrer">
+              {fallbackUrl}
+            </a>
+            {/^https?:/i.test(fallbackUrl) && <iframe src={fallbackUrl} title="本地回退预览" />}
           </div>
         )}
       </section>

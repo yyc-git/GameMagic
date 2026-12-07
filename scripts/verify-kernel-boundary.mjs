@@ -23,13 +23,25 @@ function walk(dir) {
 
 const failures = [];
 
-const businessWords = /game|deploy|level|unit|tripo|hermes/i;
+const kernelBusinessWords = /new-game|run-game|deploy|project|home|flow|hermes|tripo|game|level|unit/i;
+const daemonFlowWords = /new-game|run-game|deploy/i;
+const concatPatterns = [
+  {
+    label: "suspicious string concatenation",
+    re: /(?:["'`])[A-Za-z][A-Za-z0-9_-]*(?:["'`])\s*\+\s*(?:["'`])[A-Za-z]/
+  },
+  {
+    label: "suspicious array join",
+    re: /\[\s*(?:["'`])[^"'`]+(?:["'`])\s*,\s*(?:["'`])[^"'`]+(?:["'`])\s*\]\s*\.join\(\s*(?:["'`]){2}\s*\)/
+  }
+];
+
 let kernelLines = 0;
 for (const file of walk(kernelDir)) {
   const text = fs.readFileSync(file, "utf8");
   kernelLines += text.split(/\r?\n/).length;
   text.split(/\r?\n/).forEach((line, index) => {
-    if (businessWords.test(line)) {
+    if (kernelBusinessWords.test(line)) {
       failures.push(`${path.relative(root, file)}:${index + 1} business word: ${line.trim()}`);
     }
   });
@@ -49,8 +61,19 @@ for (const file of walk(kernelDir)) {
 for (const file of walk(daemonDir)) {
   const text = fs.readFileSync(file, "utf8");
   text.split(/\r?\n/).forEach((line, index) => {
-    if (/new-game|deploy/i.test(line)) {
+    if (daemonFlowWords.test(line)) {
       failures.push(`${path.relative(root, file)}:${index + 1} daemon business flow literal: ${line.trim()}`);
+    }
+  });
+}
+
+for (const file of [...walk(kernelDir), ...walk(daemonDir)]) {
+  const text = fs.readFileSync(file, "utf8");
+  text.split(/\r?\n/).forEach((line, index) => {
+    for (const { label, re } of concatPatterns) {
+      if (re.test(line)) {
+        failures.push(`${path.relative(root, file)}:${index + 1} ${label}: ${line.trim()}`);
+      }
     }
   });
 }
@@ -63,4 +86,6 @@ if (failures.length) {
   process.exit(1);
 }
 
-console.log(`PASS boundary: kernel ${kernelLines} lines, no business words, no module imports, daemon clean`);
+console.log(
+  `PASS boundary: kernel ${kernelLines} lines, no business words, no module imports, daemon clean, no obfuscation`
+);

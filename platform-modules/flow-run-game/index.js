@@ -45,6 +45,6 @@ exports.run = async function run(ctx) {
       }
     }
   }
-  ctx.append("error", { flow: "run", message: lastError });
+  ctx.append("error.run", { flow: "run", message: lastError });
   throw new Error(`没有可用端口: ${lastError}`);
 };

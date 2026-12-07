@@ -41,11 +41,11 @@ yarn typecheck
 
 V0.1 刻意保持极简，以下明确不做（留待后续版本）：
 
-1. 不做 Webpack / Vite 构建链（用户游戏运行 = `node server.cjs` 静态服务器）
+1. 不做 Webpack / Vite 构建链（用户游戏运行 = `node server.cjs` 静态服务器；平台 UI 用 esbuild 打包，非 webpack/vite）
 2. 不引 UI 库（AntD）、路由库、状态管理库
 3. 不做模组依赖拓扑 / 热更新 / 卸载
 4. 不做状态机迁移表 / 非法迁移校验（线性步骤 + undo 即可）
-5. 不做 CSRF token / 鉴权（仅绑定回环地址 + 单 Origin 白名单，属已知缺口）
+5. 不做 CSRF token / 鉴权（仅绑定回环地址；状态变更端点（POST）校验 Origin，无 Origin 的本地 curl 请求放行，属已知缺口）
 6. 不做多项目并发任务 / 任务队列
 7. 不做 auto-fix / 代码审核 / refactor / 巡检
 8. 不做 Tripo / MMD / 声音 / 粒子等内容管线
@@ -53,3 +53,5 @@ V0.1 刻意保持极简，以下明确不做（留待后续版本）：
 10. 不做云端 / 多租户 / 计费
 11. 不做「AI 润色首页」，仅保留 `GET /api/health` 的 hermes 可用性探测
 12. 笔记目录不自动归档（V0.1 只建目录，不写归档逻辑）
+13. E2E 用 fetch 回退（不启动真实浏览器）：V0.1 **无真实浏览器渲染与交互验证**，UI 仅保证接口与静态壳可用
+14. undo 建项目后项目标记为 revoked（从列表隐藏，run/deploy 拒绝），不做物理删除/回收站

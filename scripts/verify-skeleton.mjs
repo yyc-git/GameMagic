@@ -4,7 +4,6 @@ import * as path from "node:path";
 const root = process.cwd();
 const required = [
   "package.json",
-  "lerna.json",
   "tsconfig.json",
   "packages/gm-kernel/package.json",
   "packages/gm-kernel/tsconfig.json",

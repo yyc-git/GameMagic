@@ -8,7 +8,7 @@ function makeProject(): Store {
   const root = fs.mkdtempSync(path.join(os.tmpdir(), "gm-kernel-checkpoints-"));
   const store: Store = { root, metaDir: ".meta" };
   fs.writeFileSync(path.join(root, "index.html"), "v1", "utf8");
-  appendEvent(store, { type: "seed" });
+  appendEvent(store, { type: "task.started" });
   return store;
 }
 

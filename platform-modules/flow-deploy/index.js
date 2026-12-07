@@ -2,9 +2,24 @@ const { spawnSync } = require("node:child_process");
 const path = require("node:path");
 const { pathToFileURL } = require("node:url");
 
+const SAFE_ID = /^[A-Za-z0-9._-]+$/;
+const SAFE_TARGET = /^\/games\/[A-Za-z0-9._-]+\/$/;
+
+function assertSafeTarget(ctx) {
+  const projectId = String(ctx.projectId || "");
+  const invalid =
+    !SAFE_ID.test(projectId) || projectId === "." || projectId === ".." || projectId.includes("..");
+  const target = invalid ? "" : path.posix.join("/games", projectId) + "/";
+  if (invalid || !SAFE_TARGET.test(target)) {
+    ctx.append("error.deploy", { flow: "deploy", message: "项目 id 不合法，拒绝部署" });
+    throw new Error("项目 id 不合法，拒绝部署");
+  }
+  return target;
+}
+
 exports.run = async function run(ctx) {
   const envId = "meta3d-local-9gacdhjl439cff76";
-  const target = `/games/${ctx.projectId}/`;
+  const target = assertSafeTarget(ctx);
   const args = ["hosting", "deploy", ".", target, "-e", envId];
   const localUrl = pathToFileURL(path.join(ctx.projectDir, "index.html")).href;
 
@@ -18,7 +33,7 @@ exports.run = async function run(ctx) {
 
   const result = spawnSync("tcb", args, {
     cwd: ctx.projectDir,
-    shell: true,
+    shell: false,
     encoding: "utf8",
     timeout: 120000,
     windowsHide: true
@@ -32,7 +47,7 @@ exports.run = async function run(ctx) {
   }
 
   const error = (result.stderr || result.stdout || result.error?.message || "tcb 部署失败").trim();
-  ctx.append("error", { flow: "deploy", message: error });
+  ctx.append("error.deploy", { flow: "deploy", message: error });
   return {
     ok: false,
     url: localUrl,

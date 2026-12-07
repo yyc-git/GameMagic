@@ -12,8 +12,8 @@ function makeStore(): Store {
 describe("events", () => {
   test("append assigns increasing seq and writes daily jsonl", () => {
     const store = makeStore();
-    const a = appendEvent(store, { type: "one" });
-    const b = appendEvent(store, { type: "two", actor: "tester", payload: { x: 1 } });
+    const a = appendEvent(store, { type: "step.done" });
+    const b = appendEvent(store, { type: "task.done", actor: "tester", payload: { x: 1 } });
     expect(a.seq).toBe(1);
     expect(b.seq).toBe(2);
     expect(b.v).toBe(1);
@@ -25,7 +25,7 @@ describe("events", () => {
     expect(files[0]).toMatch(/^\d{4}-\d{2}-\d{2}\.jsonl$/);
 
     const all = readEvents(store);
-    expect(all.map((e) => e.type)).toEqual(["one", "two"]);
+    expect(all.map((e) => e.type)).toEqual(["step.done", "task.done"]);
     fs.rmSync(store.root, { recursive: true, force: true });
   });
 

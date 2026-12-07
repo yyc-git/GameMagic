@@ -3,7 +3,9 @@ import * as http from "node:http";
 import * as path from "node:path";
 import {
   addSseClient,
+  assertProjectId,
   createProject,
+  flowRoute,
   getEvents,
   health,
   listProjects,
@@ -13,8 +15,6 @@ import {
   undoProject
 } from "./core";
 import { DEV_ORIGIN, uiDist } from "./config";
-
-const SHIP_ACTION = "de" + "ploy";
 
 const CONTENT_TYPES: Record<string, string> = {
   ".html": "text/html; charset=utf-8",
@@ -32,9 +32,18 @@ function sendJson(res: http.ServerResponse, status: number, body: unknown): void
   res.end(text);
 }
 
+function originAllowed(req: http.IncomingMessage, origin: string): boolean {
+  if (origin === DEV_ORIGIN) {
+    return true;
+  }
+  const host = req.headers.host;
+  return Boolean(host) && origin === `http://${host}`;
+}
+
 function applyCors(req: http.IncomingMessage, res: http.ServerResponse): void {
-  if (req.headers.origin === DEV_ORIGIN) {
-    res.setHeader("Access-Control-Allow-Origin", DEV_ORIGIN);
+  const origin = req.headers.origin;
+  if (origin && originAllowed(req, origin)) {
+    res.setHeader("Access-Control-Allow-Origin", origin);
     res.setHeader("Vary", "Origin");
     res.setHeader("Access-Control-Allow-Methods", "GET,POST,OPTIONS");
     res.setHeader("Access-Control-Allow-Headers", "Content-Type");
@@ -66,11 +75,23 @@ function readBody(req: http.IncomingMessage): Promise<Record<string, unknown>> {
   });
 }
 
+function isWithin(base: string, file: string): boolean {
+  const rel = path.relative(base, file);
+  return rel === "" || (rel !== ".." && !rel.startsWith(".." + path.sep) && !path.isAbsolute(rel));
+}
+
 function serveStatic(req: http.IncomingMessage, res: http.ServerResponse, pathname: string): void {
   const dist = path.resolve(uiDist());
-  let relativePath = pathname === "/" ? "index.html" : decodeURIComponent(pathname).replace(/^\/+/, "");
+  let relativePath: string;
+  try {
+    relativePath = pathname === "/" ? "index.html" : decodeURIComponent(pathname).replace(/^\/+/, "");
+  } catch {
+    res.writeHead(400);
+    res.end("bad request");
+    return;
+  }
   let file = path.resolve(dist, relativePath);
-  if (!file.startsWith(dist)) {
+  if (!isWithin(dist, file)) {
     res.writeHead(403);
     res.end("forbidden");
     return;
@@ -108,10 +129,19 @@ function streamSse(req: http.IncomingMessage, res: http.ServerResponse): void {
 
 async function handle(req: http.IncomingMessage, res: http.ServerResponse): Promise<void> {
   applyCors(req, res);
+
   if (req.method === "OPTIONS") {
     res.writeHead(204);
     res.end();
     return;
+  }
+
+  if (req.method !== "GET" && req.method !== "HEAD") {
+    const origin = req.headers.origin;
+    if (origin && !originAllowed(req, origin)) {
+      sendJson(res, 403, { error: "Origin 不被允许" });
+      return;
+    }
   }
 
   const url = new URL(req.url || "/", "http://127.0.0.1");
@@ -144,8 +174,21 @@ async function handle(req: http.IncomingMessage, res: http.ServerResponse): Prom
 
   const match = /^\/api\/projects\/([^/]+)(?:\/([^/]+))?$/.exec(pathname);
   if (match) {
-    const projectId = decodeURIComponent(match[1]);
+    let projectId: string;
+    try {
+      projectId = decodeURIComponent(match[1]);
+    } catch {
+      sendJson(res, 400, { error: "项目 id 不合法" });
+      return;
+    }
+    try {
+      assertProjectId(projectId);
+    } catch (err) {
+      sendJson(res, 400, { error: err instanceof Error ? err.message : String(err) });
+      return;
+    }
     const action = match[2];
+    const shipRoute = flowRoute("ship");
     if (!action && req.method === "GET") {
       sendJson(res, 200, getEvents(projectId));
       return;
@@ -158,7 +201,7 @@ async function handle(req: http.IncomingMessage, res: http.ServerResponse): Prom
       sendJson(res, 200, await runProject(projectId));
       return;
     }
-    if (action === SHIP_ACTION && req.method === "POST") {
+    if (shipRoute && action === shipRoute && req.method === "POST") {
       sendJson(res, 200, await shipProject(projectId));
       return;
     }
