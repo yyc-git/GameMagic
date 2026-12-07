@@ -1,0 +1,12 @@
+node_modules/
+dist/
+build/
+*.log
+.tmp/
+.DS_Store
+
+# 平台运行时数据（每项目）
+.gamemagic/secrets.json
+.gamemagic/events/
+.gamemagic/checkpoints/
+.gamemagic/notes/
