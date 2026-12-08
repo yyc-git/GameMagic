@@ -13,7 +13,7 @@
     "start": "node --import tsx packages/gm-daemon/src/index.ts",
     "build:ui": "yarn workspace gm-ui build",
     "test": "jest --config jest.config.cjs --runInBand",
-    "typecheck": "tsrs -p packages/gm-shared/tsconfig.json --noEmit && tsrs -p packages/gm-kernel/tsconfig.json --noEmit && tsrs -p packages/gm-daemon/tsconfig.json --noEmit && tsrs -p packages/gm-ui/tsconfig.json --noEmit",
+    "typecheck": "tsrs -p packages/gm-protocol/tsconfig.json --noEmit && tsrs -p packages/gm-shared/tsconfig.json --noEmit && tsrs -p packages/gm-kernel/tsconfig.json --noEmit && tsrs -p packages/gm-daemon/tsconfig.json --noEmit && tsrs -p packages/gm-ui/tsconfig.json --noEmit",
     "verify:skeleton": "node scripts/verify-skeleton.mjs",
     "verify:flow": "node scripts/verify-flow.mjs",
     "verify:boundary": "node scripts/verify-kernel-boundary.mjs",

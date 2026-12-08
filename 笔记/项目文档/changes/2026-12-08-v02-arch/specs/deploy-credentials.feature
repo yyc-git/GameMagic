@@ -1,4 +1,3 @@
-# language: zh-CN
 @deploy-credentials
 Feature: 免手工登录的部署凭据
   部署前先探测 tcb 登录态；未登录时按顺序读取环境变量或

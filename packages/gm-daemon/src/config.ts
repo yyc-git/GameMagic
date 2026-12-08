@@ -27,3 +27,17 @@ export function uiDist(): string {
 export function serverPort(): number {
   return Number(process.env.GM_PORT || 43100);
 }
+
+export type Arch = "v01" | "v02";
+
+export function arch(): Arch {
+  return process.env.GM_ARCH === "v01" ? "v01" : "v02";
+}
+
+export function workRoot(projectId: string): string {
+  return path.join(projectsRoot(), projectId, META_DIR, "work");
+}
+
+export function tokenFile(): string {
+  return path.join(repoRoot(), META_DIR, "runtime", "token");
+}

@@ -1,4 +1,3 @@
-# language: zh-CN
 @rpc-primitives
 Feature: daemon 原语与越界拒绝
   daemon 只暴露系统原语。所有 fs.* 限定在白名单根内，

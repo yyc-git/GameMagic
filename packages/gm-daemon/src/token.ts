@@ -1,0 +1,42 @@
+import { randomBytes, timingSafeEqual } from "node:crypto";
+import * as fs from "node:fs";
+import * as path from "node:path";
+import type { IncomingMessage } from "node:http";
+import { tokenFile } from "./config";
+
+export function ensureToken(): string {
+  const file = tokenFile();
+  try {
+    const existing = fs.readFileSync(file, "utf8").trim();
+    if (existing) {
+      return existing;
+    }
+  } catch {
+    // not created yet
+  }
+  fs.mkdirSync(path.dirname(file), { recursive: true });
+  const token = randomBytes(24).toString("hex");
+  fs.writeFileSync(file, token, { encoding: "utf8", mode: 0o600 });
+  return token;
+}
+
+export function readTokenHeader(req: IncomingMessage): string {
+  const value = req.headers["x-gm-token"];
+  if (Array.isArray(value)) {
+    return value[0] ?? "";
+  }
+  return typeof value === "string" ? value : "";
+}
+
+export function tokenValid(req: IncomingMessage, expected: string): boolean {
+  const provided = readTokenHeader(req);
+  if (!provided || !expected) {
+    return false;
+  }
+  const a = Buffer.from(provided);
+  const b = Buffer.from(expected);
+  if (a.length !== b.length) {
+    return false;
+  }
+  return timingSafeEqual(a, b);
+}

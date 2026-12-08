@@ -1,0 +1,452 @@
+import { spawnSync } from "node:child_process";
+import * as fs from "node:fs";
+import type { IncomingMessage, ServerResponse } from "node:http";
+import * as path from "node:path";
+import type { ErrorCode, Health, HermesStatus, TaskState } from "gm-protocol";
+import { GM_PROTOCOL_VERSION, RPC, RPC_METHODS } from "gm-protocol";
+import {
+  advance as kernelAdvance,
+  listCheckpoints,
+  loadTask,
+  readEvents,
+  redo as kernelRedo,
+  restore,
+  saveTask,
+  snapshot,
+  undo as kernelUndo
+} from "gm-kernel";
+import { META_DIR } from "./config";
+import { fail, isRpcFailure, RpcFailure } from "./errors";
+import { ensureToken, tokenValid } from "./token";
+import { resolveRef } from "./paths";
+import { procExec, procKill, procLogs, procPoll, procSpawn } from "./proc";
+import { workApply, workCreate, workDiff, workDiscard, workList } from "./work";
+import { emitEvent, storeFor } from "./core";
+
+const MAX_BODY_BYTES = 1024 * 1024;
+
+function sendJson(res: ServerResponse, status: number, body: unknown): void {
+  const text = JSON.stringify(body);
+  res.writeHead(status, { "Content-Type": "application/json; charset=utf-8" });
+  res.end(text);
+}
+
+function sendError(
+  res: ServerResponse,
+  status: number,
+  code: ErrorCode,
+  message: string,
+  id = "",
+  details?: unknown
+): void {
+  sendJson(res, status, { v: 1, id, ok: false, error: { code, message, details } });
+}
+
+function readBody(req: IncomingMessage): Promise<any> {
+  return new Promise((resolve, reject) => {
+    const chunks: Buffer[] = [];
+    let size = 0;
+    let settled = false;
+    req.on("data", (chunk: Buffer) => {
+      if (settled) {
+        return;
+      }
+      size += chunk.length;
+      if (size > MAX_BODY_BYTES) {
+        settled = true;
+        req.resume();
+        reject(new RpcFailure("E_PAYLOAD_TOO_LARGE", "请求体过大"));
+        return;
+      }
+      chunks.push(chunk);
+    });
+    req.on("end", () => {
+      if (settled) {
+        return;
+      }
+      settled = true;
+      try {
+        const text = Buffer.concat(chunks).toString("utf8").trim();
+        resolve(text ? JSON.parse(text) : {});
+      } catch {
+        reject(new RpcFailure("E_BAD_REQUEST", "JSON 解析失败"));
+      }
+    });
+    req.on("error", (err) => {
+      if (!settled) {
+        settled = true;
+        reject(err);
+      }
+    });
+  });
+}
+
+// fs.*
+
+function fsStat(params: any): unknown {
+  const target = resolveRef(params.ref);
+  if (!fs.existsSync(target)) {
+    fail("E_NOT_FOUND", "文件不存在");
+  }
+  const stat = fs.statSync(target);
+  return {
+    kind: stat.isDirectory() ? "dir" : "file",
+    size: stat.size,
+    mtimeMs: stat.mtimeMs
+  };
+}
+
+function fsList(params: any): unknown {
+  const target = resolveRef(params.ref);
+  if (!fs.existsSync(target)) {
+    fail("E_NOT_FOUND", "目录不存在");
+  }
+  const entries = fs.readdirSync(target, { withFileTypes: true }).map((entry) => {
+    let size = 0;
+    try {
+      size = fs.statSync(path.join(target, entry.name)).size;
+    } catch {
+      size = 0;
+    }
+    return { name: entry.name, kind: entry.isDirectory() ? "dir" : "file", size };
+  });
+  return { entries };
+}
+
+function fsRead(params: any): unknown {
+  const target = resolveRef(params.ref);
+  if (!fs.existsSync(target)) {
+    fail("E_NOT_FOUND", "文件不存在");
+  }
+  const stat = fs.statSync(target);
+  if (stat.isDirectory()) {
+    fail("E_BAD_REQUEST", "目标是目录");
+  }
+  const maxBytes = Number(params.maxBytes) || 5 * 1024 * 1024;
+  if (stat.size > maxBytes) {
+    fail("E_PAYLOAD_TOO_LARGE", "文件过大");
+  }
+  const encoding = params.encoding || "utf8";
+  const content = fs.readFileSync(target, { encoding: encoding as BufferEncoding });
+  return { content, encoding, truncated: false, size: stat.size };
+}
+
+function fsWrite(params: any): unknown {
+  const target = resolveRef(params.ref, { write: true });
+  if (params.createDirs !== false) {
+    fs.mkdirSync(path.dirname(target), { recursive: true });
+  }
+  const encoding = params.encoding || "utf8";
+  fs.writeFileSync(target, String(params.content ?? ""), {
+    encoding: encoding as BufferEncoding
+  });
+  return { bytes: fs.statSync(target).size };
+}
+
+function fsMkdir(params: any): unknown {
+  const target = resolveRef(params.ref, { write: true });
+  fs.mkdirSync(target, { recursive: params.recursive !== false });
+  return { ok: true };
+}
+
+function fsRm(params: any): unknown {
+  const target = resolveRef(params.ref, { write: true });
+  fs.rmSync(target, { recursive: params.recursive !== false, force: true });
+  return { ok: true };
+}
+
+function fsCopy(params: any): unknown {
+  const from = resolveRef(params.from);
+  const to = resolveRef(params.to, { write: true });
+  const exclude = new Set<string>(Array.isArray(params.exclude) ? params.exclude : []);
+  let files = 0;
+  const walk = (src: string, dst: string): void => {
+    fs.mkdirSync(dst, { recursive: true });
+    for (const entry of fs.readdirSync(src, { withFileTypes: true })) {
+      if (entry.isSymbolicLink() || exclude.has(entry.name)) {
+        continue;
+      }
+      const s = path.join(src, entry.name);
+      const d = path.join(dst, entry.name);
+      if (entry.isDirectory()) {
+        walk(s, d);
+      } else if (entry.isFile()) {
+        if (params.overwrite === false && fs.existsSync(d)) {
+          continue;
+        }
+        fs.copyFileSync(s, d);
+        files += 1;
+      }
+    }
+  };
+  walk(from, to);
+  return { files };
+}
+
+// state.*
+
+function configPath(projectId: string): string {
+  return path.join(storeFor(projectId).root, META_DIR, "config.json");
+}
+
+function readConfig(projectId: string): Record<string, unknown> {
+  try {
+    return JSON.parse(fs.readFileSync(configPath(projectId), "utf8")) as Record<string, unknown>;
+  } catch {
+    return {};
+  }
+}
+
+function writeConfig(projectId: string, config: Record<string, unknown>): void {
+  const file = configPath(projectId);
+  fs.mkdirSync(path.dirname(file), { recursive: true });
+  fs.writeFileSync(file, JSON.stringify(config, null, 2), "utf8");
+}
+
+function stateSnapshot(params: any): unknown {
+  const cp = snapshot(storeFor(params.projectId), String(params.label || "checkpoint"));
+  return { seq: cp.seq, label: cp.label, step: typeof params.step === "number" ? params.step : 0 };
+}
+
+function stateRestore(params: any): unknown {
+  const seq = Number(params.seq);
+  restore(storeFor(params.projectId), seq);
+  return { ok: true, seq };
+}
+
+function stateCheckpoints(params: any): unknown {
+  const store = storeFor(params.projectId);
+  const task = loadTask(store);
+  if (task) {
+    return task.checkpoints;
+  }
+  return listCheckpoints(store).map((cp) => ({ seq: cp.seq, step: 0, label: cp.label }));
+}
+
+function stateTaskGet(params: any): unknown {
+  return loadTask(storeFor(params.projectId));
+}
+
+function stateTaskPut(params: any): unknown {
+  const store = storeFor(params.projectId);
+  saveTask(store, params.task as TaskState);
+  return loadTask(store);
+}
+
+function stateAdvance(params: any): unknown {
+  const store = storeFor(params.projectId);
+  const task = loadTask(store);
+  if (!task) {
+    fail("E_CONFLICT", "没有任务");
+  }
+  const next = kernelAdvance(store, task);
+  emitEvent(params.projectId, "step.done", { index: next.index, step: next.checkpoints[next.cursor]?.label });
+  return next;
+}
+
+function stateUndo(params: any): unknown {
+  const store = storeFor(params.projectId);
+  const task = loadTask(store);
+  if (!task) {
+    fail("E_CONFLICT", "没有任务");
+  }
+  if (task.cursor <= 0) {
+    fail("E_CONFLICT", "nothing to undo");
+  }
+  const fromStep = task.index;
+  const target = task.checkpoints[task.cursor - 1];
+  const undone = task.checkpoints[task.cursor];
+  const next = kernelUndo(store, task);
+  emitEvent(
+    params.projectId,
+    "task.undo",
+    { fromStep, toStep: next.index, undoneStep: undone?.step ?? null },
+    "user"
+  );
+  if (next.cursor === 0) {
+    const config = readConfig(params.projectId);
+    config.revoked = true;
+    writeConfig(params.projectId, config);
+    emitEvent(params.projectId, "project.revoked", { id: params.projectId }, "user");
+  }
+  return { task: next, restoredSeq: target?.seq ?? 0, undoneStep: undone?.step ?? 0 };
+}
+
+function stateRedo(params: any): unknown {
+  const store = storeFor(params.projectId);
+  const task = loadTask(store);
+  if (!task) {
+    fail("E_CONFLICT", "没有任务");
+  }
+  if (task.cursor >= task.checkpoints.length - 1) {
+    fail("E_CONFLICT", "nothing to redo");
+  }
+  const fromStep = task.index;
+  const target = task.checkpoints[task.cursor + 1];
+  const next = kernelRedo(store, task);
+  emitEvent(
+    params.projectId,
+    "task.redo",
+    { fromStep, toStep: next.index, redoneStep: target?.step ?? null },
+    "user"
+  );
+  if (next.cursor > 0) {
+    const config = readConfig(params.projectId);
+    if (config.revoked === true) {
+      delete config.revoked;
+      writeConfig(params.projectId, config);
+    }
+  }
+  return { task: next, restoredSeq: target?.seq ?? 0, redoneStep: target?.step ?? 0 };
+}
+
+function stateEventsList(params: any): unknown {
+  return readEvents(storeFor(params.projectId));
+}
+
+// sys.*
+
+function probeHermes(): HermesStatus {
+  const result = spawnSync("hermes", ["--version"], {
+    encoding: "utf8",
+    timeout: 3000,
+    windowsHide: true
+  });
+  if (result.error || result.status !== 0) {
+    return { available: false, version: "" };
+  }
+  const output = `${result.stdout || ""}${result.stderr || ""}`.trim();
+  const match = /(\d+\.\d+\.\d+)/.exec(output);
+  return { available: true, version: match ? match[1] : output.split(/\r?\n/)[0] || "" };
+}
+
+function probeTcb(): boolean {
+  const result = spawnSync("tcb", ["--version"], {
+    encoding: "utf8",
+    timeout: 3000,
+    windowsHide: true
+  });
+  return !result.error && result.status === 0;
+}
+
+function sysHealth(): Health {
+  return {
+    ok: true,
+    versions: { node: process.version, daemon: "0.1.0", protocol: GM_PROTOCOL_VERSION },
+    hermes: probeHermes(),
+    tcb: { available: probeTcb(), loggedIn: false }
+  };
+}
+
+// dispatch
+
+async function dispatch(method: string, params: any): Promise<unknown> {
+  switch (method) {
+    case RPC.fs.stat:
+      return fsStat(params);
+    case RPC.fs.list:
+      return fsList(params);
+    case RPC.fs.read:
+      return fsRead(params);
+    case RPC.fs.write:
+      return fsWrite(params);
+    case RPC.fs.mkdir:
+      return fsMkdir(params);
+    case RPC.fs.rm:
+      return fsRm(params);
+    case RPC.fs.copy:
+      return fsCopy(params);
+    case RPC.proc.exec:
+      return procExec(params);
+    case RPC.proc.spawn:
+      return procSpawn(params);
+    case RPC.proc.poll:
+      return procPoll(params);
+    case RPC.proc.kill:
+      return procKill(params);
+    case RPC.proc.logs:
+      return procLogs(params);
+    case RPC.state.snapshot:
+      return stateSnapshot(params);
+    case RPC.state.restore:
+      return stateRestore(params);
+    case RPC.state.checkpoints:
+      return stateCheckpoints(params);
+    case RPC.state.taskGet:
+      return stateTaskGet(params);
+    case RPC.state.taskPut:
+      return stateTaskPut(params);
+    case RPC.state.advance:
+      return stateAdvance(params);
+    case RPC.state.undo:
+      return stateUndo(params);
+    case RPC.state.redo:
+      return stateRedo(params);
+    case RPC.state.eventsAppend:
+      return emitEvent(params.projectId, params.type, params.payload || {}, params.actor);
+    case RPC.state.eventsList:
+      return stateEventsList(params);
+    case RPC.work.create:
+      return workCreate(params);
+    case RPC.work.diff:
+      return workDiff(params);
+    case RPC.work.apply:
+      return workApply(params);
+    case RPC.work.discard:
+      return workDiscard(params);
+    case RPC.work.list:
+      return workList(params);
+    case RPC.hermes.status:
+    case RPC.hermes.run:
+    case RPC.hermes.sessions:
+    case RPC.hermes.messages:
+      return fail("E_HERMES_UNAVAILABLE", "hermes 原语将在轮 2 实现");
+    case RPC.auth.tcb.status:
+    case RPC.auth.tcb.ensure:
+      return fail("E_INTERNAL", "auth.tcb 原语将在轮 2 实现");
+    case RPC.sys.health:
+      return sysHealth();
+    case RPC.sys.describe:
+      return { protocolVersion: GM_PROTOCOL_VERSION, methods: [...RPC_METHODS] };
+    default:
+      return fail("E_METHOD_NOT_FOUND", `未知方法: ${method}`);
+  }
+}
+
+export async function handleRpc(req: IncomingMessage, res: ServerResponse): Promise<void> {
+  const expected = ensureToken();
+  if (!tokenValid(req, expected)) {
+    sendError(res, 401, "E_UNAUTHORIZED", "缺少或错误的 X-GM-Token");
+    return;
+  }
+
+  let payload: any;
+  try {
+    payload = await readBody(req);
+  } catch (err) {
+    if (isRpcFailure(err)) {
+      sendError(res, err.status, err.code, err.message);
+    } else {
+      sendError(res, 400, "E_BAD_REQUEST", "请求体读取失败");
+    }
+    return;
+  }
+
+  const id = typeof payload?.id === "string" ? payload.id : "";
+  const method = payload?.method;
+  if (typeof method !== "string" || !RPC_METHODS.includes(method)) {
+    sendError(res, 404, "E_METHOD_NOT_FOUND", `未知方法: ${String(method)}`, id);
+    return;
+  }
+
+  try {
+    const result = await dispatch(method, payload?.params ?? {});
+    sendJson(res, 200, { v: 1, id, ok: true, result });
+  } catch (err) {
+    if (isRpcFailure(err)) {
+      sendError(res, err.status, err.code, err.message, id, err.details);
+    } else {
+      sendError(res, 500, "E_INTERNAL", err instanceof Error ? err.message : String(err), id);
+    }
+  }
+}

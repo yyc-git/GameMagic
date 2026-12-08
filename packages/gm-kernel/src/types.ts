@@ -1,4 +1,4 @@
-import type { GmEvent, GmEventType } from "gm-shared";
+import type { GmEvent, GmEventType } from "gm-protocol";
 
 export interface Store {
   root: string;
@@ -45,4 +45,5 @@ export interface TaskState {
   steps: string[];
   index: number;
   checkpoints: TaskCheckpoint[];
+  cursor: number;
 }

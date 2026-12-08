@@ -14,7 +14,8 @@ import {
   shipProject,
   undoProject
 } from "./core";
-import { DEV_ORIGIN, uiDist } from "./config";
+import { arch, DEV_ORIGIN, uiDist } from "./config";
+import { handleRpc } from "./rpc";
 
 const CONTENT_TYPES: Record<string, string> = {
   ".html": "text/html; charset=utf-8",
@@ -32,6 +33,10 @@ function sendJson(res: http.ServerResponse, status: number, body: unknown): void
   res.end(text);
 }
 
+function sendRpcError(res: http.ServerResponse, status: number, code: string, message: string): void {
+  sendJson(res, status, { v: 1, id: "", ok: false, error: { code, message } });
+}
+
 function originAllowed(req: http.IncomingMessage, origin: string): boolean {
   if (origin === DEV_ORIGIN) {
     return true;
@@ -46,7 +51,7 @@ function applyCors(req: http.IncomingMessage, res: http.ServerResponse): void {
     res.setHeader("Access-Control-Allow-Origin", origin);
     res.setHeader("Vary", "Origin");
     res.setHeader("Access-Control-Allow-Methods", "GET,POST,OPTIONS");
-    res.setHeader("Access-Control-Allow-Headers", "Content-Type");
+    res.setHeader("Access-Control-Allow-Headers", "Content-Type,X-GM-Token");
   }
 }
 
@@ -127,31 +132,11 @@ function streamSse(req: http.IncomingMessage, res: http.ServerResponse): void {
   });
 }
 
-async function handle(req: http.IncomingMessage, res: http.ServerResponse): Promise<void> {
-  applyCors(req, res);
-
-  if (req.method === "OPTIONS") {
-    res.writeHead(204);
-    res.end();
-    return;
-  }
-
-  if (req.method !== "GET" && req.method !== "HEAD") {
-    const origin = req.headers.origin;
-    if (origin && !originAllowed(req, origin)) {
-      sendJson(res, 403, { error: "Origin 不被允许" });
-      return;
-    }
-  }
-
-  const url = new URL(req.url || "/", "http://127.0.0.1");
-  const pathname = url.pathname;
-
-  if (pathname === "/api/health" && req.method === "GET") {
-    sendJson(res, 200, await health());
-    return;
-  }
-
+async function handleLegacyRest(
+  req: http.IncomingMessage,
+  res: http.ServerResponse,
+  pathname: string
+): Promise<void> {
   if (pathname === "/api/projects" && req.method === "GET") {
     sendJson(res, 200, listProjects());
     return;
@@ -164,11 +149,6 @@ async function handle(req: http.IncomingMessage, res: http.ServerResponse): Prom
       requirement: String(body.requirement ?? "")
     });
     sendJson(res, 201, created);
-    return;
-  }
-
-  if (pathname === "/api/stream" && req.method === "GET") {
-    streamSse(req, res);
     return;
   }
 
@@ -210,6 +190,59 @@ async function handle(req: http.IncomingMessage, res: http.ServerResponse): Prom
       return;
     }
     sendJson(res, 404, { error: "未知接口" });
+    return;
+  }
+
+  sendJson(res, 404, { error: "未知接口" });
+}
+
+async function handle(req: http.IncomingMessage, res: http.ServerResponse): Promise<void> {
+  applyCors(req, res);
+
+  if (req.method === "OPTIONS") {
+    res.writeHead(204);
+    res.end();
+    return;
+  }
+
+  const url = new URL(req.url || "/", "http://127.0.0.1");
+  const pathname = url.pathname;
+
+  if (pathname === "/api/rpc" && req.method === "POST") {
+    const origin = req.headers.origin;
+    if (origin && !originAllowed(req, origin)) {
+      sendRpcError(res, 403, "E_FORBIDDEN", "Origin 不被允许");
+      return;
+    }
+    await handleRpc(req, res);
+    return;
+  }
+
+  if (req.method !== "GET" && req.method !== "HEAD") {
+    const origin = req.headers.origin;
+    if (origin && !originAllowed(req, origin)) {
+      sendJson(res, 403, { error: "Origin 不被允许" });
+      return;
+    }
+  }
+
+  if (pathname === "/api/health" && req.method === "GET") {
+    sendJson(res, 200, await health());
+    return;
+  }
+
+  if (pathname === "/api/stream" && req.method === "GET") {
+    streamSse(req, res);
+    return;
+  }
+
+  if (pathname === "/api/mods" && req.method === "GET") {
+    sendJson(res, 200, []);
+    return;
+  }
+
+  if (arch() === "v01" && pathname.startsWith("/api/")) {
+    await handleLegacyRest(req, res, pathname);
     return;
   }
 

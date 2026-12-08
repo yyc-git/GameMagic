@@ -17,6 +17,7 @@ defineFeature(feature, (test) => {
       root = fs.mkdtempSync(path.join(os.tmpdir(), "gm-daemon-bdd-"));
       process.env.GM_PROJECTS_DIR = root;
       process.env.GM_REPO_ROOT = path.resolve(__dirname, "../../..");
+      process.env.GM_ARCH = "v01";
     });
 
     when(/^我创建名为 "([^"]+)" 需求为 "([^"]+)" 的项目$/, async (name: string, requirement: string) => {

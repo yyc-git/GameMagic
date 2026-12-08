@@ -8,6 +8,7 @@
     "test": "jest --config jest.config.cjs"
   },
   "dependencies": {
+    "gm-protocol": "0.2.0",
     "gm-shared": "0.1.0"
   },
   "devDependencies": {

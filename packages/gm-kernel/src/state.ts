@@ -1,13 +1,27 @@
 import * as fs from "node:fs";
 import * as path from "node:path";
-import { listCheckpoints, restore } from "./checkpoints";
+import { removeCheckpoint, restore, snapshot } from "./checkpoints";
 import { Store, TaskState } from "./types";
 
 function taskPath(store: Store): string {
   return path.join(store.root, store.metaDir, "task.json");
 }
 
+export function normalizeTask(task: TaskState): TaskState {
+  if (!Array.isArray(task.checkpoints)) {
+    task.checkpoints = [];
+  }
+  if (typeof task.cursor !== "number" || Number.isNaN(task.cursor)) {
+    task.cursor = task.checkpoints.length ? task.checkpoints.length - 1 : -1;
+  }
+  if (typeof task.index !== "number") {
+    task.index = task.checkpoints[task.cursor]?.step ?? 0;
+  }
+  return task;
+}
+
 export function saveTask(store: Store, task: TaskState): TaskState {
+  normalizeTask(task);
   fs.mkdirSync(path.join(store.root, store.metaDir), { recursive: true });
   fs.writeFileSync(taskPath(store), JSON.stringify(task, null, 2), "utf8");
   return task;
@@ -18,29 +32,55 @@ export function loadTask(store: Store): TaskState | null {
   if (!fs.existsSync(file)) {
     return null;
   }
-  return JSON.parse(fs.readFileSync(file, "utf8")) as TaskState;
+  return normalizeTask(JSON.parse(fs.readFileSync(file, "utf8")) as TaskState);
 }
 
 export function startTask(store: Store, steps: string[]): TaskState {
-  return saveTask(store, { steps, index: 0, checkpoints: [] });
+  return saveTask(store, { steps, index: 0, checkpoints: [], cursor: -1 });
+}
+
+function truncateRedo(store: Store, task: TaskState): void {
+  const keep = task.cursor + 1;
+  if (keep < task.checkpoints.length) {
+    const removed = task.checkpoints.splice(keep);
+    for (const cp of removed) {
+      removeCheckpoint(store, cp.seq);
+    }
+  }
 }
 
 export function advance(store: Store, task: TaskState): TaskState {
-  task.index = Math.min(task.index + 1, Math.max(task.steps.length - 1, 0));
+  normalizeTask(task);
+  const nextIndex = Math.min(task.index + 1, Math.max(task.steps.length - 1, 0));
+  truncateRedo(store, task);
+  const label = task.steps[nextIndex] ?? `step-${nextIndex}`;
+  const cp = snapshot(store, label);
+  task.checkpoints.push({ seq: cp.seq, step: nextIndex, label: cp.label });
+  task.cursor = task.checkpoints.length - 1;
+  task.index = nextIndex;
   return saveTask(store, task);
 }
 
 export function undo(store: Store, task: TaskState): TaskState {
-  const cp = task.checkpoints[task.checkpoints.length - 1];
-  if (!cp) {
+  normalizeTask(task);
+  if (task.cursor <= 0) {
     throw new Error("nothing to undo");
   }
-  const target = listCheckpoints(store).find((item) => item.seq === cp.seq);
+  task.cursor -= 1;
+  const cp = task.checkpoints[task.cursor];
   restore(store, cp.seq);
-  if (target) {
-    fs.rmSync(target.dir, { recursive: true, force: true });
+  task.index = cp.step;
+  return saveTask(store, task);
+}
+
+export function redo(store: Store, task: TaskState): TaskState {
+  normalizeTask(task);
+  if (task.cursor >= task.checkpoints.length - 1) {
+    throw new Error("nothing to redo");
   }
-  task.checkpoints.pop();
+  task.cursor += 1;
+  const cp = task.checkpoints[task.cursor];
+  restore(store, cp.seq);
   task.index = cp.step;
   return saveTask(store, task);
 }

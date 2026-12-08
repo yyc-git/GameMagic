@@ -1,4 +1,3 @@
-# language: zh-CN
 @ai-edit-flow
 Feature: hermes 副本编辑到 patch 应用
   平台把项目复制到 .gamemagic/work/<run-id>/，让用户本地 hermes 在副本里改，

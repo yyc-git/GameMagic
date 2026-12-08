@@ -1,4 +1,3 @@
-# language: zh-CN
 @ui-states
 Feature: UI 状态与快照
   用 @testing-library/react + jsdom 渲染平台外壳与面板，

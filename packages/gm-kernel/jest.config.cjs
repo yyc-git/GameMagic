@@ -3,6 +3,7 @@ module.exports = {
   testEnvironment: "node",
   testMatch: ["<rootDir>/test/**/*.test.ts"],
   moduleNameMapper: {
+    "^gm-protocol$": "<rootDir>/../gm-protocol/src/index.ts",
     "^gm-shared$": "<rootDir>/../gm-shared/src/index.ts"
   },
   transform: {

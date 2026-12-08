@@ -2,14 +2,22 @@ import * as fs from "node:fs";
 import * as path from "node:path";
 import { CheckpointInfo, Store } from "./types";
 
+export const MAX_CHECKPOINTS = 50;
+
 function checkpointRoot(store: Store): string {
   return path.join(store.root, store.metaDir, "checkpoints");
+}
+
+function archiveRoot(store: Store): string {
+  return path.join(store.root, store.metaDir, "checkpoints-archive");
 }
 
 function excludedPrefixes(store: Store): string[] {
   return [
     path.join(store.metaDir, "events"),
-    path.join(store.metaDir, "checkpoints")
+    path.join(store.metaDir, "checkpoints"),
+    path.join(store.metaDir, "checkpoints-archive"),
+    path.join(store.metaDir, "work")
   ];
 }
 
@@ -51,8 +59,7 @@ function cleanRoot(store: Store): void {
   }
 }
 
-export function listCheckpoints(store: Store): CheckpointInfo[] {
-  const dir = checkpointRoot(store);
+function readCheckpointDir(dir: string): CheckpointInfo[] {
   if (!fs.existsSync(dir)) {
     return [];
   }
@@ -68,22 +75,64 @@ export function listCheckpoints(store: Store): CheckpointInfo[] {
   return out;
 }
 
+export function listCheckpoints(store: Store): CheckpointInfo[] {
+  return readCheckpointDir(checkpointRoot(store));
+}
+
+export function listArchivedCheckpoints(store: Store): CheckpointInfo[] {
+  return readCheckpointDir(archiveRoot(store));
+}
+
+function findCheckpoint(store: Store, seq: number): CheckpointInfo | null {
+  return (
+    listCheckpoints(store).find((item) => item.seq === seq) ??
+    listArchivedCheckpoints(store).find((item) => item.seq === seq) ??
+    null
+  );
+}
+
+function capHistory(store: Store): void {
+  const all = listCheckpoints(store);
+  if (all.length <= MAX_CHECKPOINTS) {
+    return;
+  }
+  const oldest = all.slice(0, all.length - MAX_CHECKPOINTS);
+  const target = archiveRoot(store);
+  fs.mkdirSync(target, { recursive: true });
+  for (const cp of oldest) {
+    const dest = path.join(target, path.basename(cp.dir));
+    fs.renameSync(cp.dir, dest);
+  }
+}
+
 export function snapshot(store: Store, label: string): CheckpointInfo {
   const safeLabel = label.replace(/[^a-zA-Z0-9._-]+/g, "-") || "checkpoint";
   const existing = listCheckpoints(store);
-  const seq = existing.length ? existing[existing.length - 1].seq + 1 : 1;
+  const archived = listArchivedCheckpoints(store);
+  const maxSeq = [...existing, ...archived].reduce((max, item) => Math.max(max, item.seq), 0);
+  const seq = maxSeq + 1;
   const dir = path.join(checkpointRoot(store), `${seq}-${safeLabel}`);
   fs.mkdirSync(dir, { recursive: true });
   copyTree(store, store.root, dir, "");
+  capHistory(store);
   return { seq, label: safeLabel, dir };
 }
 
 export function restore(store: Store, seq: number): CheckpointInfo {
-  const found = listCheckpoints(store).find((item) => item.seq === seq);
+  const found = findCheckpoint(store, seq);
   if (!found) {
     throw new Error(`checkpoint not found: ${seq}`);
   }
   cleanRoot(store);
   copyTree(store, found.dir, store.root, "");
   return found;
+}
+
+export function removeCheckpoint(store: Store, seq: number): boolean {
+  const found = listCheckpoints(store).find((item) => item.seq === seq);
+  if (!found) {
+    return false;
+  }
+  fs.rmSync(found.dir, { recursive: true, force: true });
+  return true;
 }

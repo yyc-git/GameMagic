@@ -1,4 +1,3 @@
-# language: zh-CN
 @undo-redo
 Feature: 撤销与重做往返
   任务用 {checkpoints[], cursor} 游标模型。undo 回退到 cursor-1，

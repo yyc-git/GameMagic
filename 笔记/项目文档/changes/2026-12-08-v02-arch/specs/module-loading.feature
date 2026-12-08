@@ -1,4 +1,3 @@
-# language: zh-CN
 @module-loading
 Feature: 前端模组加载与运行
   平台运行在浏览器中。宿主 gm-mod-host 从 daemon 拉取 manifest，

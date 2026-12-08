@@ -6,6 +6,7 @@ build/
 .DS_Store
 
 # 平台运行时数据（每项目）
+.gamemagic/runtime/
 .gamemagic/secrets.json
 .gamemagic/events/
 .gamemagic/checkpoints/

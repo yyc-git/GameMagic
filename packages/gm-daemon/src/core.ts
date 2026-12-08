@@ -3,14 +3,15 @@ import * as fs from "node:fs";
 import * as path from "node:path";
 import {
   appendEvent,
+  listCheckpoints,
   loadModules,
   loadTask,
   readEvents,
   restore,
   saveTask,
-  snapshot,
-  undo as kernelUndo
+  snapshot
 } from "gm-kernel";
+import { GM_PROTOCOL_VERSION } from "gm-protocol";
 import type { KernelEvent, Store, TaskState } from "gm-kernel";
 import type {
   GmEvent,
@@ -47,6 +48,17 @@ export function broadcast(projectId: string, event: KernelEvent): void {
       sseClients.delete(client);
     }
   }
+}
+
+export function emitEvent(
+  projectId: string,
+  type: GmEventType,
+  payload: Record<string, unknown> = {},
+  actor = "platform"
+): GmEvent {
+  const event = appendEvent(storeFor(projectId), { type, payload, actor });
+  broadcast(projectId, event);
+  return event;
 }
 
 export function registerChild(child: {
@@ -195,7 +207,7 @@ function buildContext(data: {
   };
 }
 
-function runFlow(action: string, data: {
+function invokeLegacyModule(action: string, data: {
   id: string;
   name?: string;
   requirement?: string;
@@ -274,7 +286,7 @@ export async function createProject(input: {
     recordCreateError(id, `项目已存在: ${id}`);
     throw new Error(`项目已存在: ${id}`);
   }
-  await runFlow("create", { id, name, requirement });
+  await invokeLegacyModule("create", { id, name, requirement });
   return { id, name };
 }
 
@@ -282,7 +294,7 @@ export async function runProject(projectId: string): Promise<RunResult> {
   if (isRevoked(projectId)) {
     throw new Error("项目已撤销，无法运行");
   }
-  const result = (await runFlow("run", { id: projectId })) as RunResult;
+  const result = (await invokeLegacyModule("run", { id: projectId })) as RunResult;
   if (!result || !result.url) {
     throw new Error("运行流程没有返回 URL");
   }
@@ -293,7 +305,7 @@ export async function shipProject(projectId: string): Promise<ShipResult> {
   if (isRevoked(projectId)) {
     throw new Error("项目已撤销，无法部署");
   }
-  return (await runFlow("ship", { id: projectId })) as ShipResult;
+  return (await invokeLegacyModule("ship", { id: projectId })) as ShipResult;
 }
 
 export function undoProject(projectId: string): TaskState {
@@ -304,8 +316,20 @@ export function undoProject(projectId: string): TaskState {
   }
   const fromStep = task.index;
   const cp = task.checkpoints[task.checkpoints.length - 1];
-  const undoneSteps = cp ? task.steps.slice(cp.step + 1, fromStep + 1) : [];
-  const next = kernelUndo(store, task);
+  if (!cp) {
+    throw new Error("nothing to undo");
+  }
+  const undoneSteps = task.steps.slice(cp.step + 1, fromStep + 1);
+  const target = listCheckpoints(store).find((item) => item.seq === cp.seq);
+  restore(store, cp.seq);
+  if (target) {
+    fs.rmSync(target.dir, { recursive: true, force: true });
+  }
+  task.checkpoints.pop();
+  task.cursor = task.checkpoints.length - 1;
+  task.index = cp.step;
+  saveTask(store, task);
+  const next = task;
   const event = appendEvent(store, {
     type: "task.undo",
     actor: "user",
@@ -332,7 +356,12 @@ export async function health(): Promise<HealthResponse> {
   if (healthCache && Date.now() - healthCache.at < 10000) {
     return healthCache.value;
   }
-  const value: HealthResponse = { ok: true, hermes: await probeHermes() };
+  const value: HealthResponse = {
+    ok: true,
+    versions: { node: process.version, daemon: "0.1.0", protocol: GM_PROTOCOL_VERSION },
+    hermes: await probeHermes(),
+    tcb: { available: Boolean(process.env.GM_TCB_ENTRY), loggedIn: false }
+  };
   healthCache = { at: Date.now(), value };
   return value;
 }

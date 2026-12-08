@@ -54,6 +54,7 @@ describe("security regressions", () => {
     fs.mkdirSync(projectsRoot, { recursive: true });
     process.env.GM_PROJECTS_DIR = projectsRoot;
     process.env.GM_REPO_ROOT = path.resolve(__dirname, "../../..");
+    process.env.GM_ARCH = "v01";
 
     const sentinelDir = path.join(parentRoot, ".gamemagic", "events");
     fs.mkdirSync(sentinelDir, { recursive: true });

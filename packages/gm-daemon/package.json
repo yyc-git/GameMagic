@@ -9,6 +9,7 @@
   },
   "dependencies": {
     "gm-kernel": "0.1.0",
+    "gm-protocol": "0.2.0",
     "gm-shared": "0.1.0"
   },
   "devDependencies": {
