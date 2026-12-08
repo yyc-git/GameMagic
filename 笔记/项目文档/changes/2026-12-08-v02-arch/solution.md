@@ -826,6 +826,14 @@ export interface RpcError { code:keyof typeof ERROR_CODES; message:string; detai
 | **D27** | 沉淀形态（跨 agent） | **A（用户已拍）**：只用 AGENTS.md + rules/ + scripts/ + specs/，不依赖 agent 私有特性 | Q10 |
 | **D28** | 判定标准归属 | **A（用户已拍）**：场景/断言/审核规则/门禁阈值/方案结构必须来自平台预置或模板，AI 只填参数 | Q5/Q10 |
 | **D29** | 回归场景来源 | **A（用户已拍）**：三层（能力层模块作者写 / 项目层自动派生 / 变更层模板填值）+ spec-sanity-check | Q10 |
+| **D30** | agent 交付路径 | **A（用户已拍 2026-12-08）**：**V0.2 就内置**——首启探测已装（有则复用，含其 key/记忆）；无/版本老则按需下载 ~97MB 到 `<GameMagic>/agent/` | Q4 |
+| **D31** | 已有 hermes 的冲突处理 | **A（用户已拍）**：探测优先 + 内置用独立 `HERMES_HOME=<GameMagic>/.agent-home/` + 版本门槛检查 | Q4 |
+| **D32** | 本地版打包形态 | **A（用户已拍，已修正）**：**绿色便携版**（`runtime/node.exe` 自带，可复用为通用 node）；**不用 Node SEA**（SEA 的 exe 不能当 node 用）；体积实测 ~90MB | Q9 |
+| **D33** | 模型门槛 | **A（用户已拍）**：**不设"强模型"门槛**——把自由度压到最小（schema 校验/规则表/步骤写死），模型只需"能按格式填内容" | Q5 |
+| **D34** | 模型冒烟验证 | **A（用户已拍）**：首启跑一次最小改动，验证"你的 key+模型能跑通平台流程"；失败明确报错 | Q4 |
+| ~~D35~~ | ~~模型分级路由（L0/L1/L2 选不同模型）~~ | ❌ **撤回（用户 2026-12-08：「算了，不用本地模型或者免费模型了」）** | — |
+| ~~D36~~ | ~~本地模型接入（Ollama/llama.cpp）~~ | ❌ **撤回（同上）** | — |
+| ~~D37~~ | ~~context 裁剪（为适配弱模型）~~ | ⚠️ **降级保留**：仅作省 token 的常规优化，不为适配弱模型 | Q5 |
 
 ---
 
@@ -927,8 +935,13 @@ interface AgentAdapter { run(task: AgentTask): AsyncIterable<AgentEvent> }
 | 用户类型 | 交付 | 用户动作 |
 |---|---|---|
 | 有 Node 的开发者 | `npx gamemagic` | 一条命令 |
-| 普通用户 | **单文件 `gamemagic.exe`（Node SEA，~45–60MB）** | 双击 → 起服务 + 开浏览器 |
+| 普通用户 | **绿色便携版（~90MB）**：`gamemagic.exe`(launcher) + `runtime/node.exe`(89MB 自带) + `app/daemon.js`(构建产物) | 双击 → 起服务 + 开浏览器 |
 | 不想装任何东西 | **云端版** | 注册即用（付费） |
+
+**体积真相（2026-12-08 实测，纠正此前 45–60MB 的错误估算）**：本机 `node.exe` = **89M**（Node v24.18.1），单个可执行文件的体积基本等于 Node 运行时本身；参考 `opencode.exe` = 202M。
+
+**为什么用绿色便携版而不是 Node SEA**：SEA 打包的 exe **只能执行内嵌脚本，不能当通用 `node` 用**；而平台需要起子进程（`node server.js` 跑游戏服务器）。绿色便携版的 `runtime/node.exe` 可复用为通用解释器，且**不依赖用户系统 PATH 里的 Node**（与用户已装 Node 完全隔离，互不冲突）。
+被否决方案：UPX 压缩（~35MB 但启动慢 + 杀软误报）；Go/Rust 重写 daemon（~15MB，工作量另计，记为 V1.0 优化项）；不打包要求用户装 Node（门槛回来）。
 
 **不用 Electron**：它自带 Chromium（150–250MB），而本产品界面在**用户浏览器**里；类比 Jupyter/Ollama。只有需要独立窗口/托盘/自动更新时才加 Electron **壳**（壳只加载 `127.0.0.1:43100`，逻辑不进壳），V0.2 不做。
 **诚实边界**：「零安装」与「用用户本地 hermes」技术上互斥——前者只能走云端版。
@@ -942,6 +955,44 @@ interface AgentAdapter { run(task: AgentTask): AsyncIterable<AgentEvent> }
 | `.hermes.md`、skill 自动触发、工具名（`patch` vs `apply_patch`） | **agent 私有** | ❌ 会走样 |
 
 消除偏差三条：① 规则写「要达成什么」不写「调哪个工具」② **能写成脚本的判定就写成脚本** ③ 沉淀放项目内普通文件，不放 agent 私有目录。
+
+### 10.9 agent 分发（D30=A：V0.2 就内置，首启按需下载）
+
+```
+gamemagic.exe（~90MB，含 runtime/node.exe，不含 agent）
+  首次启动引导页：
+    ① 探测本地已有 hermes：
+       GM_HERMES_ENTRY → PATH → ~/AppData/Local/hermes → <GameMagic>/agent/
+       ├ 有且版本 ≥ 最低版 → ✅ 直接用（继承其 HERMES_HOME，用户配好的 key 直接可用）
+       └ 无 / 版本太老 → 显示「需要下载 agent（约 97MB）」[下载]
+    ② 下载 → 解压 <GameMagic>/agent/，sha256 校验，断点续传，国内走 CDN
+    ③ 已下载过 → 校验版本 + 完整性 → 跳过（不重复下载）
+```
+
+**三条防冲突硬规则**：
+1. **探测优先，绝不覆盖用户已有的 hermes**（他可能已配好 key/记忆/技能）
+2. **用内置 agent 时 `HERMES_HOME = <GameMagic>/.agent-home/`**（完全隔离，绝不写用户的 `~/AppData/Local/hermes`）
+3. **版本门槛检查**：`hermes --version` 低于最低版 → 自动用内置版并提示（老版本没有 `-z`/`--in`/`--pass-session-id`，直接调不通）
+
+**打包范围（实测）**：`hermes-agent` 整目录 3.1G，但**只有 `hermes_cli`+`agent`+`tools`+`gateway` ≈ 97M 是本体**；`node_modules`(1.2G)/`apps`(1.1G)/`tests`(100M)/`website`(30M) 不需打包。
+
+### 10.10 模型策略（D33/D34）：机制兜底，不挑模型
+
+> **平台不挑模型、不代管 key。** 用户在 hermes 里自己配 provider/model（他自己的 key）；平台只做机制兜底 + 一次冒烟检查。
+
+**D33 机制约束优先**（把"模型能力风险"逐个转成机制，已做/待做）：
+| 风险 | 机制解法 | 状态 |
+|---|---|---|
+| 改项目外文件 | `assertWithin` + apply 前路径校验 | ✅ 轮 1 |
+| 跳步骤 | 状态机推进只有 `state.advance` 能做 | ✅ 轮 1 |
+| 输出格式歪 | `PatchSchema` 校验 + 不符即拒 + 带示例重试 | 轮 3 |
+| 改多/改少 | diff 必须命中声明的目标文件集合 | 轮 3 |
+| 选错能力 | 能力匹配先走规则表，模型只在匹配不到时兜底 | 轮 3 |
+
+**D34 冒烟验证（简化版）**：首启跑一次"最小改动"（把 index.html 的 `hello` 改成 `world`）；通过 → 记住该模型能跑通平台流程；失败 → 明确报错并给 hint（不静默）。
+
+**明确不做（用户 2026-12-08 决定）**：不做本地模型（Ollama/llama.cpp）适配、不做免费模型专项适配、不做模型分级路由（L0/L1/L2 选不同模型）。
+`context 裁剪`仍保留，但定位是**省 token 的常规优化**，不是为适配弱模型。
 
 ## 11. 自检（④⑥⑨ 是否全落）
 
