@@ -11,3 +11,4 @@ build/
 .gamemagic/checkpoints/
 .gamemagic/notes/
 .opencode-brief-*.md
+.opencode-session-meta/
