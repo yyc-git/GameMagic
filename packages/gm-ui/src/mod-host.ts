@@ -1,5 +1,46 @@
-import type { ModContext, ModuleManifest } from "gm-protocol";
-import { validateManifest } from "gm-protocol";
+import type { GmRpcClient, ModContext, ModuleManifest } from "gm-protocol";
+import { makeRpcClient, validateManifest } from "gm-protocol";
+
+function methodAllowed(permissions: string[], method: string): boolean {
+  const parts = method.split(".");
+  for (let i = 1; i <= parts.length; i += 1) {
+    if (permissions.includes(`${parts.slice(0, i).join(".")}.*`)) {
+      return true;
+    }
+  }
+  return permissions.includes(method);
+}
+
+/**
+ * Enforce the manifest's declared permissions at runtime. Previously
+ * `permissions` was only a lint-time declaration, so a module could call any
+ * namespace it liked (audit #14).
+ */
+function permissionedRpc(rpc: GmRpcClient, permissions: string[]): GmRpcClient {
+  const call = <R = unknown>(method: string, params?: unknown): Promise<R> => {
+    if (!methodAllowed(permissions, method)) {
+      const error = new Error(`权限不足: ${method} 不在 [${permissions.join(", ")}]`) as Error & {
+        code?: string;
+      };
+      error.code = "E_FORBIDDEN";
+      return Promise.reject(error);
+    }
+    return rpc.call<R>(method, params);
+  };
+  return makeRpcClient(call);
+}
+
+export function withPermissions(ctx: ModContext, permissions: string[]): ModContext {
+  return { ...ctx, rpc: permissionedRpc(ctx.rpc, permissions) };
+}
+
+function looksLikeContext(value: unknown): value is ModContext {
+  if (!value || typeof value !== "object") {
+    return false;
+  }
+  const candidate = value as Partial<ModContext>;
+  return Boolean(candidate.rpc && candidate.project);
+}
 
 export interface RawManifest extends ModuleManifest {
   entryUrl?: string;
@@ -107,20 +148,23 @@ export class ModHost {
     if (!this.subscriptions.has(id)) {
       this.subscriptions.set(id, new Set());
     }
-    const tracked: ModContext = {
-      ...ctx,
-      events: {
-        list: () => ctx.events.list(),
-        subscribe: (handler) => {
-          const unsubscribe = ctx.events.subscribe(handler);
-          this.subscriptions.get(id)?.add(unsubscribe);
-          return () => {
-            this.subscriptions.get(id)?.delete(unsubscribe);
-            unsubscribe();
-          };
+    const tracked: ModContext = withPermissions(
+      {
+        ...ctx,
+        events: {
+          list: () => ctx.events.list(),
+          subscribe: (handler) => {
+            const unsubscribe = ctx.events.subscribe(handler);
+            this.subscriptions.get(id)?.add(unsubscribe);
+            return () => {
+              this.subscriptions.get(id)?.delete(unsubscribe);
+              unsubscribe();
+            };
+          }
         }
-      }
-    };
+      },
+      mod.manifest.permissions ?? []
+    );
     if (typeof mod.exports.activate === "function") {
       await mod.exports.activate(tracked);
     }
@@ -152,7 +196,10 @@ export class ModHost {
     if (typeof fn !== "function") {
       throw new Error(`模组 ${id} 未导出 ${name}()`);
     }
-    return (await fn(...args)) as T;
+    const guarded = args.map((arg) =>
+      looksLikeContext(arg) ? withPermissions(arg, mod.manifest.permissions ?? []) : arg
+    );
+    return (await fn(...guarded)) as T;
   }
 
   globals(): HostGlobals {

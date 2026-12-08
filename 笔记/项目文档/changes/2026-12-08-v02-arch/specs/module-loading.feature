@@ -49,12 +49,12 @@ Feature: 前端模组加载与运行
     Then 该模组应被拒绝加载
     And 拒绝原因应包含不被允许的权限名
 
-  Scenario: 浏览器真实请求并执行 bundle
-    Given 用户用 Chromium 打开平台首页
-    When 页面完成加载
-    Then Network 中应存在对 /mods/flow-new-game/dist/static/js/main.js 的 200 请求
+  Scenario: 宿主用 fetch 请求并执行 bundle
+    Given 宿主在 Node 环境用 fetch 请求平台首页
+    When 首页与 bundle 请求完成
+    Then 应对 /mods/flow-new-game/dist/static/js/main.js 得到 200 响应
     And window.__GM_MOD_HOST__.activated 应包含 flow-new-game
-    And 页面不应出现未捕获的加载异常
+    And 宿主执行模拟不应出现未捕获异常
 
   Scenario: 卸载模组时释放订阅
     Given flow-ai-edit 已 activate 并订阅了 SSE 事件

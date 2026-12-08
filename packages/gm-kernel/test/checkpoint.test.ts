@@ -1,7 +1,19 @@
 import * as fs from "node:fs";
 import * as os from "node:os";
 import * as path from "node:path";
-import { appendEvent, restore, snapshot } from "../src";
+import {
+  MAX_ARCHIVED_CHECKPOINTS,
+  MAX_CHECKPOINTS,
+  advance,
+  appendEvent,
+  listArchivedCheckpoints,
+  listCheckpoints,
+  loadTask,
+  removeCheckpoint,
+  restore,
+  snapshot,
+  startTask
+} from "../src";
 import { Store } from "../src/types";
 
 function makeProject(): Store {
@@ -34,6 +46,55 @@ describe("checkpoints", () => {
   test("restore rejects unknown seq", () => {
     const store = makeProject();
     expect(() => restore(store, 99)).toThrow(/not found/);
+    fs.rmSync(store.root, { recursive: true, force: true });
+  });
+
+  test("history is capped and the archive has a second-level cap", () => {
+    const store = makeProject();
+    for (let i = 0; i < MAX_CHECKPOINTS + 20; i += 1) {
+      snapshot(store, `h-${i}`);
+    }
+    expect(listCheckpoints(store)).toHaveLength(MAX_CHECKPOINTS);
+    expect(listArchivedCheckpoints(store)).toHaveLength(20);
+
+    for (let i = 0; i < MAX_ARCHIVED_CHECKPOINTS + 20; i += 1) {
+      snapshot(store, `a-${i}`);
+    }
+    expect(listCheckpoints(store).length).toBeLessThanOrEqual(MAX_CHECKPOINTS);
+    expect(listArchivedCheckpoints(store).length).toBeLessThanOrEqual(
+      MAX_ARCHIVED_CHECKPOINTS
+    );
+    fs.rmSync(store.root, { recursive: true, force: true });
+  });
+
+  test("removeCheckpoint also removes archived entries (no orphans)", () => {
+    const store = makeProject();
+    for (let i = 0; i < MAX_CHECKPOINTS + 5; i += 1) {
+      snapshot(store, `h-${i}`);
+    }
+    const archived = listArchivedCheckpoints(store);
+    expect(archived.length).toBe(5);
+    const target = archived[0];
+    expect(removeCheckpoint(store, target.seq)).toBe(true);
+    expect(fs.existsSync(target.dir)).toBe(false);
+    expect(listArchivedCheckpoints(store).some((cp) => cp.seq === target.seq)).toBe(false);
+    fs.rmSync(store.root, { recursive: true, force: true });
+  });
+
+  test("task.checkpoints follows the same cap when advancing", () => {
+    const store = makeProject();
+    startTask(store, Array.from({ length: MAX_CHECKPOINTS + 30 }, (_, i) => `step-${i}`));
+    for (let i = 0; i < MAX_CHECKPOINTS + 30; i += 1) {
+      const task = loadTask(store);
+      if (!task) {
+        throw new Error("missing task");
+      }
+      advance(store, task);
+    }
+    const task = loadTask(store);
+    expect(task).not.toBeNull();
+    expect(task!.checkpoints.length).toBeLessThanOrEqual(MAX_CHECKPOINTS);
+    expect(task!.cursor).toBe(task!.checkpoints.length - 1);
     fs.rmSync(store.root, { recursive: true, force: true });
   });
 });

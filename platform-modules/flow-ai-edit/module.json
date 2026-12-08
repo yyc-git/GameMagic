@@ -8,7 +8,7 @@
   "format": "esm",
   "entry": "./dist/static/js/main.js",
   "exports": ["activate", "deactivate", "run", "apply", "discard", "createHermesAdapter"],
-  "permissions": ["work.*", "hermes.*", "state.*"],
+  "permissions": ["work.*", "hermes.*", "state.*", "fs.*"],
   "params": {
     "action": "ai-edit",
     "label": "AI 改进"

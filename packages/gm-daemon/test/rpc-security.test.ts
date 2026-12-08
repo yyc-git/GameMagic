@@ -31,6 +31,40 @@ function post(port: number, body: string, headers: Record<string, string>): Prom
   });
 }
 
+function rawRequest(
+  targetPort: number,
+  options: {
+    method: string;
+    path: string;
+    headers?: Record<string, string>;
+    body?: string;
+  }
+): Promise<{ status: number; body: string }> {
+  return new Promise((resolve, reject) => {
+    const req = http.request(
+      {
+        host: "127.0.0.1",
+        port: targetPort,
+        method: options.method,
+        path: options.path,
+        headers: options.headers
+      },
+      (res) => {
+        const chunks: Buffer[] = [];
+        res.on("data", (chunk: Buffer) => chunks.push(chunk));
+        res.on("end", () =>
+          resolve({ status: res.statusCode || 0, body: Buffer.concat(chunks).toString("utf8") })
+        );
+      }
+    );
+    req.on("error", reject);
+    if (options.body) {
+      req.write(options.body);
+    }
+    req.end();
+  });
+}
+
 describe("rpc auth and spawn guards", () => {
   let root = "";
   let server: http.Server;
@@ -104,6 +138,62 @@ describe("rpc auth and spawn guards", () => {
       });
       expect(JSON.parse(res.body).error.code).toBe("E_SPAWN_DENIED");
     }
+  });
+
+  test("proc.exec rejects node inline evaluation flags (#6)", async () => {
+    for (const args of [
+      ["-e", "console.log(1)"],
+      ["-p", "1+1"],
+      ["--eval", "console.log(1)"],
+      ["--input-type=module", "-e", "console.log(1)"]
+    ]) {
+      const res = await post(port, body("proc.exec", { cmd: "node", args }), {
+        "X-GM-Token": token
+      });
+      expect(JSON.parse(res.body).error.code).toBe("E_SPAWN_DENIED");
+    }
+  });
+
+  test("credentials are stripped from child process env (#5)", async () => {
+    const script = path.join(root, "print-env.cjs");
+    fs.writeFileSync(
+      script,
+      "process.stdout.write(JSON.stringify(process.env));\n",
+      "utf8"
+    );
+    process.env.GM_TCB_API_KEY = "SECRET_SENTINEL";
+    process.env.GM_TEO_CREDENTIALS = "SECRET_SENTINEL_PATH";
+    try {
+      const res = await post(port, body("proc.exec", { cmd: "node", args: [script] }), {
+        "X-GM-Token": token
+      });
+      const json = JSON.parse(res.body);
+      expect(json.ok).toBe(true);
+      expect(json.result.stdout).not.toContain("SECRET_SENTINEL");
+      expect(json.result.stdout).not.toContain("GM_TCB_API_KEY");
+    } finally {
+      delete process.env.GM_TCB_API_KEY;
+      delete process.env.GM_TEO_CREDENTIALS;
+    }
+  });
+
+  test("loopback origin whitelist blocks DNS-rebinding Host==Origin (#4)", async () => {
+    const res = await rawRequest(port, {
+      method: "POST",
+      path: "/api/session",
+      headers: { Origin: "http://evil.com", Host: "evil.com" }
+    });
+    expect(res.status).toBe(403);
+  });
+
+  test("/api/session no longer hands the token to a bare GET", async () => {
+    const res = await rawRequest(port, { method: "GET", path: "/api/session" });
+    expect(res.status).toBe(405);
+  });
+
+  test("/api/stream requires a token (#16)", async () => {
+    const res = await rawRequest(port, { method: "GET", path: "/api/stream" });
+    expect(res.status).toBe(401);
   });
 
   test("daemon source contains no shell:true", () => {

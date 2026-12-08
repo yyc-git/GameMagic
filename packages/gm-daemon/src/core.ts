@@ -22,7 +22,7 @@ import type {
   RunResult,
   ShipResult
 } from "gm-shared";
-import { moduleRoots, META_DIR, projectsRoot, templateDir } from "./config";
+import { DAEMON_VERSION, moduleRoots, META_DIR, projectsRoot, templateDir } from "./config";
 import { detectAgent } from "../../gm-agent/src/index";
 import * as legacyFlows from "../legacy/flows";
 
@@ -377,7 +377,7 @@ export async function health(): Promise<HealthResponse> {
   }
   const value: HealthResponse = {
     ok: true,
-    versions: { node: process.version, daemon: "0.1.0", protocol: GM_PROTOCOL_VERSION },
+    versions: { node: process.version, daemon: DAEMON_VERSION, protocol: GM_PROTOCOL_VERSION },
     hermes: await probeHermes(),
     agent: detectAgent(),
     tcb: { available: Boolean(process.env.GM_TCB_ENTRY), loggedIn: false }

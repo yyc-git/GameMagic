@@ -20,7 +20,9 @@ export interface SessionInfo {
 }
 
 export async function loadSession(): Promise<SessionInfo> {
-  const res = await fetch("/api/session");
+  // Session token is exchanged over POST (never a bare GET) so a rebinding
+  // attacker page cannot read it (audit #4).
+  const res = await fetch("/api/session", { method: "POST" });
   if (!res.ok) {
     throw new Error(`无法获取会话令牌: ${res.status}`);
   }
@@ -122,7 +124,9 @@ export function listEvents(projectId: string): Promise<GmEvent[]> {
 }
 
 export function subscribeEvents(handler: (event: GmEvent) => void): () => void {
-  const source = new EventSource("/api/stream");
+  // EventSource cannot set headers; pass the token as a query param so the SSE
+  // endpoint can authenticate too (audit #16).
+  const source = new EventSource(`/api/stream?token=${encodeURIComponent(token)}`);
   source.onmessage = (message) => {
     try {
       const data = JSON.parse(message.data) as { event?: GmEvent };

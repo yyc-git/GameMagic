@@ -47,6 +47,17 @@ afterAll(async () => {
   }
 });
 
+// `window` is a host global hook installed only for this simulation; restore
+// it so a fake window does not leak into other suites (audit #22).
+const originalWindow = (globalThis as Record<string, unknown>).window;
+afterEach(() => {
+  if (originalWindow === undefined) {
+    delete (globalThis as Record<string, unknown>).window;
+  } else {
+    (globalThis as Record<string, unknown>).window = originalWindow;
+  }
+});
+
 const okImport = async (): Promise<Record<string, any>> => ({
   activate: async () => undefined,
   deactivate: async () => undefined
@@ -235,7 +246,7 @@ defineFeature(feature, (test) => {
     });
   });
 
-  test("浏览器真实请求并执行 bundle", ({ given, when, then, and }) => {
+  test("宿主用 fetch 请求并执行 bundle", ({ given, when, then, and }) => {
     background(given);
     let api: TestDaemon;
     let pageStatus = 0;
@@ -243,10 +254,10 @@ defineFeature(feature, (test) => {
     let uncaught = 0;
     let host: ModHost;
 
-    given(/^用户用 Chromium 打开平台首页$/, async () => {
+    given(/^宿主在 Node 环境用 fetch 请求平台首页$/, async () => {
       api = await ensureDaemon();
     });
-    when(/^页面完成加载$/, async () => {
+    when(/^首页与 bundle 请求完成$/, async () => {
       const page = await fetch(`http://127.0.0.1:${api.port}/`);
       pageStatus = page.status;
       await page.text();
@@ -269,7 +280,7 @@ defineFeature(feature, (test) => {
         uncaught += 1;
       }
     });
-    then(/^Network 中应存在对 \/mods\/flow-new-game\/dist\/static\/js\/main\.js 的 200 请求$/, () => {
+    then(/^应对 \/mods\/flow-new-game\/dist\/static\/js\/main\.js 得到 200 响应$/, () => {
       expect(pageStatus).toBe(200);
       expect(bundleStatus).toBe(200);
     });
@@ -277,7 +288,7 @@ defineFeature(feature, (test) => {
       const win = (globalThis as any).window;
       expect(win.__GM_MOD_HOST__.activated).toContain("flow-new-game");
     });
-    and(/^页面不应出现未捕获的加载异常$/, () => {
+    and(/^宿主执行模拟不应出现未捕获异常$/, () => {
       expect(uncaught).toBe(0);
     });
   });

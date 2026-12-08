@@ -1,4 +1,6 @@
+import * as fs from "node:fs";
 import * as http from "node:http";
+import * as path from "node:path";
 import { RPC } from "gm-protocol";
 import { startTestDaemon, type TestDaemon } from "./helpers";
 
@@ -83,16 +85,20 @@ describe("MCP streamable HTTP", () => {
       "fs_read",
       "fs_list",
       "fs_write",
+      "fs_mkdir",
+      "fs_rm",
       "work_create",
       "work_diff",
-      "work_apply",
+      "work_cageApply",
       "state_undo",
-      "state_redo",
-      "deploy_run",
-      "game_run",
-      "game_stop"
+      "state_redo"
     ]) {
       expect(names).toContain(expected);
+    }
+    // Business flows and the unguarded apply path must not be exposed as MCP
+    // tools (audit #1 / #3).
+    for (const forbidden of ["deploy_run", "game_run", "game_stop", "work_apply"]) {
+      expect(names).not.toContain(forbidden);
     }
 
     await api.rpc(RPC.fs.write, {
@@ -135,6 +141,41 @@ describe("MCP streamable HTTP", () => {
     );
     expect(escape.json.error).toBeTruthy();
     expect(escape.json.error.data.code).toBe("E_FS_ESCAPE");
+
+    // MCP may never write the real project root.
+    const forbiddenWrite = await postMcp(
+      api.port,
+      {
+        jsonrpc: "2.0",
+        id: 5,
+        method: "tools/call",
+        params: {
+          name: "fs_write",
+          arguments: {
+            ref: { root: "project", projectId: "demo", path: "pwn.txt" },
+            content: "should not land"
+          }
+        }
+      },
+      token
+    );
+    expect(forbiddenWrite.json.error).toBeTruthy();
+    expect(forbiddenWrite.json.error.data.code).toBe("E_FORBIDDEN");
+    expect(fs.existsSync(path.join(api.projectsDir, "demo", "pwn.txt"))).toBe(false);
+
+    // The unguarded apply tool is gone; only the cage variant remains.
+    const oldApply = await postMcp(
+      api.port,
+      {
+        jsonrpc: "2.0",
+        id: 6,
+        method: "tools/call",
+        params: { name: "work_apply", arguments: { projectId: "demo", runId: "r1" } }
+      },
+      token
+    );
+    expect(oldApply.json.error).toBeTruthy();
+    expect(oldApply.json.error.code).toBe(-32602);
   });
 
   test("missing token is rejected", async () => {

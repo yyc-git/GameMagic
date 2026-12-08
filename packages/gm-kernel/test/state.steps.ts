@@ -3,17 +3,16 @@ import * as fs from "node:fs";
 import * as os from "node:os";
 import * as path from "node:path";
 import { defineFeature, loadFeature } from "jest-cucumber";
+import { RPC } from "gm-protocol";
 import {
   advance,
-  appendEvent,
   listCheckpoints,
   loadTask,
   readEvents,
-  redo,
   saveTask,
-  snapshot,
-  undo
+  snapshot
 } from "../src";
+import { dispatch } from "../../gm-daemon/src/rpc";
 import type { Store, TaskState } from "../src/types";
 
 const feature = loadFeature(
@@ -31,7 +30,9 @@ const feature = loadFeature(
   )
 );
 
+const PROJECT_ID = "demo";
 let store: Store;
+let parentRoot = "";
 let contents: Record<number, string> = {};
 
 function indexFile(): string {
@@ -45,7 +46,7 @@ function writeVersion(value: string): void {
 }
 function writeRevoked(revoked: boolean): void {
   fs.mkdirSync(path.join(store.root, store.metaDir), { recursive: true });
-  fs.writeFileSync(configFile(), JSON.stringify({ id: "demo", revoked }), "utf8");
+  fs.writeFileSync(configFile(), JSON.stringify({ id: PROJECT_ID, revoked }), "utf8");
 }
 function isRevoked(): boolean {
   try {
@@ -78,8 +79,25 @@ function eventTypes(): string[] {
   return readEvents(store).map((event) => event.type);
 }
 
+// These go through the REAL production handlers (dispatch → stateUndo /
+// stateRedo in packages/gm-daemon/src/rpc.ts), not a test-local copy. Deleting
+// the revoke logic there now turns these scenarios red (audit #0-12).
+async function stateUndo(): Promise<TaskState> {
+  const result = await dispatch(RPC.state.undo, { projectId: PROJECT_ID });
+  return (result as { task: TaskState }).task;
+}
+
+async function stateRedo(): Promise<TaskState> {
+  const result = await dispatch(RPC.state.redo, { projectId: PROJECT_ID });
+  return (result as { task: TaskState }).task;
+}
+
 function baseSetup(): void {
-  store = { root: fs.mkdtempSync(path.join(os.tmpdir(), "gm-undo-redo-")), metaDir: ".meta" };
+  parentRoot = fs.mkdtempSync(path.join(os.tmpdir(), "gm-undo-redo-"));
+  const projectsRoot = path.join(parentRoot, "projects");
+  process.env.GM_PROJECTS_DIR = projectsRoot;
+  store = { root: path.join(projectsRoot, PROJECT_ID), metaDir: ".gamemagic" };
+  fs.mkdirSync(store.root, { recursive: true });
   contents = {};
   writeVersion("v1");
   writeRevoked(false);
@@ -114,32 +132,11 @@ function buildTo(count: number): void {
   }
 }
 
-function undoWithEvent(): TaskState {
-  const current = task();
-  const fromStep = current.index;
-  const next = undo(store, current);
-  appendEvent(store, { type: "task.undo", payload: { fromStep, toStep: next.index } });
-  if (next.cursor === 0) {
-    writeRevoked(true);
-    appendEvent(store, { type: "project.revoked", payload: { id: "demo" } });
-  }
-  return next;
-}
-
-function redoWithEvent(): TaskState {
-  const current = task();
-  const fromStep = current.index;
-  const next = redo(store, current);
-  appendEvent(store, { type: "task.redo", payload: { fromStep, toStep: next.index } });
-  if (isRevoked()) {
-    writeRevoked(false);
-  }
-  return next;
-}
-
 afterEach(() => {
-  if (store) {
-    fs.rmSync(store.root, { recursive: true, force: true });
+  delete process.env.GM_PROJECTS_DIR;
+  if (parentRoot) {
+    fs.rmSync(parentRoot, { recursive: true, force: true });
+    parentRoot = "";
   }
 });
 
@@ -151,8 +148,8 @@ defineFeature(feature, (test) => {
     given(/^任务前进到 step 2 并产生检查点 seq 2$/, () => {
       expect(addCheckpoint(2, "v2")).toBe(2);
     });
-    when(/^调用 state\.undo \{projectId:"demo"\}$/, () => {
-      undoWithEvent();
+    when(/^调用 state\.undo \{projectId:"demo"\}$/, async () => {
+      await stateUndo();
     });
     then(/^项目文件应恢复到 seq 1 的快照$/, () => {
       expect(hash(indexFile())).toBe(cpHash(1));
@@ -160,8 +157,8 @@ defineFeature(feature, (test) => {
     and(/^应写入事件 task\.undo$/, () => {
       expect(eventTypes()).toContain("task.undo");
     });
-    when(/^调用 state\.redo \{projectId:"demo"\}$/, () => {
-      redoWithEvent();
+    when(/^调用 state\.redo \{projectId:"demo"\}$/, async () => {
+      await stateRedo();
     });
     then(/^项目文件应恢复到 seq 2 的快照$/, () => {
       expect(hash(indexFile())).toBe(cpHash(2));
@@ -169,8 +166,8 @@ defineFeature(feature, (test) => {
     and(/^应写入事件 task\.redo$/, () => {
       expect(eventTypes()).toContain("task.redo");
     });
-    when(/^再次调用 state\.undo$/, () => {
-      undoWithEvent();
+    when(/^再次调用 state\.undo$/, async () => {
+      await stateUndo();
     });
     then(/^项目文件应再次恢复到 seq 1 的快照$/, () => {
       expect(hash(indexFile())).toBe(cpHash(1));
@@ -185,13 +182,13 @@ defineFeature(feature, (test) => {
     given(/^项目 "demo" 已创建并记录了 scaffold 检查点$/, () => baseSetup());
     given(/^task\.json 中 cursor 为 0$/, () => expect(task().cursor).toBe(0));
 
-    given(/^已执行一次 undo，cursor 为 1$/, () => {
+    given(/^已执行一次 undo，cursor 为 1$/, async () => {
       buildTo(3);
-      undoWithEvent();
+      await stateUndo();
       expect(task().cursor).toBe(1);
     });
-    when(/^调用 state\.redo$/, () => {
-      redoWithEvent();
+    when(/^调用 state\.redo$/, async () => {
+      await stateRedo();
     });
     then(/^cursor 应变为 2$/, () => {
       expect(task().cursor).toBe(2);
@@ -200,8 +197,8 @@ defineFeature(feature, (test) => {
       const current = task();
       expect(current.index).toBe(current.checkpoints[2].step);
     });
-    when(/^调用 state\.undo$/, () => {
-      undoWithEvent();
+    when(/^调用 state\.undo$/, async () => {
+      await stateUndo();
     });
     then(/^cursor 应回到 1$/, () => {
       expect(task().cursor).toBe(1);
@@ -220,20 +217,20 @@ defineFeature(feature, (test) => {
       buildTo(4);
       expect(task().cursor).toBe(3);
     });
-    when(/^连续调用 state\.undo 三次$/, () => {
+    when(/^连续调用 state\.undo 三次$/, async () => {
       for (let i = 0; i < 3; i += 1) {
-        undoWithEvent();
+        await stateUndo();
       }
     });
     then(/^cursor 应为 0$/, () => {
       expect(task().cursor).toBe(0);
     });
-    and(/^无可撤销时应抛出 "nothing to undo"$/, () => {
-      expect(() => undoWithEvent()).toThrow(/nothing to undo/);
+    and(/^无可撤销时应抛出 "nothing to undo"$/, async () => {
+      await expect(stateUndo()).rejects.toThrow(/nothing to undo/);
     });
-    when(/^连续调用 state\.redo 三次$/, () => {
+    when(/^连续调用 state\.redo 三次$/, async () => {
       for (let i = 0; i < 3; i += 1) {
-        const next = redoWithEvent();
+        const next = await stateRedo();
         expect(hash(indexFile())).toBe(cpHash(next.checkpoints[next.cursor].seq));
       }
     });
@@ -254,8 +251,8 @@ defineFeature(feature, (test) => {
       buildTo(4);
       expect(task().cursor).toBe(3);
     });
-    when(/^调用 state\.undo 一次，cursor 变为 2$/, () => {
-      undoWithEvent();
+    when(/^调用 state\.undo 一次，cursor 变为 2$/, async () => {
+      await stateUndo();
       expect(task().cursor).toBe(2);
     });
     and(/^执行一次新操作并创建新检查点$/, () => {
@@ -274,11 +271,11 @@ defineFeature(feature, (test) => {
       expect(current.cursor).toBe(current.checkpoints.length - 1);
       expect(fs.readFileSync(indexFile(), "utf8")).toBe("vNew");
     });
-    when(/^调用 state\.redo$/, () => {
-      expect(() => redoWithEvent()).toThrow(/nothing to redo/);
+    when(/^调用 state\.redo$/, async () => {
+      await expect(stateRedo()).rejects.toThrow(/nothing to redo/);
     });
-    then(/^应抛出 "nothing to redo"$/, () => {
-      expect(() => redoWithEvent()).toThrow(/nothing to redo/);
+    then(/^应抛出 "nothing to redo"$/, async () => {
+      await expect(stateRedo()).rejects.toThrow(/nothing to redo/);
     });
   });
 
@@ -291,8 +288,8 @@ defineFeature(feature, (test) => {
       expect(task().cursor).toBe(1);
       expect(task().checkpoints[0].label).toContain("scaffold");
     });
-    when(/^调用 state\.undo 回退到 cursor 0$/, () => {
-      const next = undoWithEvent();
+    when(/^调用 state\.undo 回退到 cursor 0$/, async () => {
+      const next = await stateUndo();
       expect(next.cursor).toBe(0);
     });
     then(/^应写入事件 project\.revoked$/, () => {
@@ -302,8 +299,8 @@ defineFeature(feature, (test) => {
     and(/^项目在列表中应不可见$/, () => {
       expect(isRevoked()).toBe(true);
     });
-    when(/^调用 state\.redo$/, () => {
-      redoWithEvent();
+    when(/^调用 state\.redo$/, async () => {
+      await stateRedo();
     });
     then(/^revoked 标记应随快照回滚$/, () => {
       expect(isRevoked()).toBe(false);
@@ -318,9 +315,9 @@ defineFeature(feature, (test) => {
     given(/^task\.json 中 cursor 为 0$/, () => expect(task().cursor).toBe(0));
 
     let reloaded: TaskState | null = null;
-    given(/^cursor 为 2 且存在 3 个检查点$/, () => {
+    given(/^cursor 为 2 且存在 3 个检查点$/, async () => {
       buildTo(4);
-      undoWithEvent();
+      await stateUndo();
       expect(task().cursor).toBe(2);
     });
     when(/^daemon 重启并重新读取 task\.json$/, () => {
@@ -329,9 +326,8 @@ defineFeature(feature, (test) => {
     then(/^cursor 应仍为 2$/, () => {
       expect(reloaded?.cursor).toBe(2);
     });
-    and(/^调用 state\.redo 应能前进到 3$/, () => {
-      const next = redo(store, reloaded as TaskState);
-      appendEvent(store, { type: "task.redo", payload: {} });
+    and(/^调用 state\.redo 应能前进到 3$/, async () => {
+      const next = await stateRedo();
       expect(next.cursor).toBe(3);
       expect(next.index).toBe(next.checkpoints[3].step);
     });
@@ -347,9 +343,9 @@ defineFeature(feature, (test) => {
       expect(task().cursor).toBe(0);
       initialHash = hash(indexFile());
     });
-    when(/^调用 state\.undo$/, () => {
+    when(/^调用 state\.undo$/, async () => {
       try {
-        undoWithEvent();
+        await stateUndo();
       } catch (err) {
         lastError = err;
       }
@@ -374,9 +370,9 @@ defineFeature(feature, (test) => {
       expect(current.cursor).toBe(current.checkpoints.length - 1);
       initialHash = hash(indexFile());
     });
-    when(/^调用 state\.redo$/, () => {
+    when(/^调用 state\.redo$/, async () => {
       try {
-        redoWithEvent();
+        await stateRedo();
       } catch (err) {
         lastError = err;
       }

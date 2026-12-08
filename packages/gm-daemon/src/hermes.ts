@@ -13,6 +13,7 @@ import type {
 } from "gm-protocol";
 import { DEFAULT_HERMES_TIMEOUT_MS } from "gm-protocol";
 import { hermesDbPath } from "./config";
+import { sanitizeChildEnv } from "./env";
 import { emitEvent } from "./core";
 import { RpcFailure } from "./errors";
 import { workCreate, workDiff } from "./work";
@@ -248,7 +249,9 @@ function spawnHermes(
       cwd,
       shell: false,
       windowsHide: true,
-      env: withIsolatedHome({ ...process.env }, command.entry ?? command.cmd)
+      // The model runner is untrusted with respect to credentials: pass only a
+      // filtered environment (audit #5), never the daemon's GM_TCB_*/GM_TEO_*.
+      env: withIsolatedHome(sanitizeChildEnv(), command.entry ?? command.cmd)
     });
     let stderr = "";
     const collect = (buffer: Buffer) => {

@@ -286,9 +286,14 @@ defineFeature(feature, (test) => {
       expect(port).toBeGreaterThan(0);
     });
     when(/^以参数 .* 调用 proc\.exec$/, async () => {
+      // Inline `node -e` is now denied (audit #6). Prove the same property
+      // with a real script: arguments are passed as an array, never to a
+      // shell, so shell metacharacters stay literal.
+      const script = path.join(root, "safe-args.cjs");
+      fs.writeFileSync(script, "process.stdout.write(\"a&echo INJECTED\\n\");\n", "utf8");
       await callRpc("proc.exec", {
         cmd: "node",
-        args: ["-e", "console.log('a&echo INJECTED')"]
+        args: [script]
       });
     });
     then(/^标准输出应包含 "([^"]*)"$/, (expected: string) => {

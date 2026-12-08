@@ -84,7 +84,9 @@ export const RPC_METHODS: readonly string[] = [
   RPC.state.eventsList,
   RPC.work.create,
   RPC.work.diff,
-  RPC.work.apply,
+  // work.apply is intentionally NOT exposed publicly: it may only be reached
+  // through work.cageApply, which records the seven-gate result. Direct callers
+  // get E_METHOD_NOT_FOUND from /api/rpc.
   RPC.work.discard,
   RPC.work.list,
   RPC.work.cageApply,

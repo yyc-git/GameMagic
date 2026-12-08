@@ -28,8 +28,7 @@ export function readTokenHeader(req: IncomingMessage): string {
   return typeof value === "string" ? value : "";
 }
 
-export function tokenValid(req: IncomingMessage, expected: string): boolean {
-  const provided = readTokenHeader(req);
+export function tokenMatches(provided: string, expected: string): boolean {
   if (!provided || !expected) {
     return false;
   }
@@ -39,4 +38,8 @@ export function tokenValid(req: IncomingMessage, expected: string): boolean {
     return false;
   }
   return timingSafeEqual(a, b);
+}
+
+export function tokenValid(req: IncomingMessage, expected: string): boolean {
+  return tokenMatches(readTokenHeader(req), expected);
 }

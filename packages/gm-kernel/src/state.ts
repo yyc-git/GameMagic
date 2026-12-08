@@ -1,6 +1,6 @@
 import * as fs from "node:fs";
 import * as path from "node:path";
-import { removeCheckpoint, restore, snapshot } from "./checkpoints";
+import { MAX_CHECKPOINTS, removeCheckpoint, restore, snapshot } from "./checkpoints";
 import { Store, TaskState } from "./types";
 
 function taskPath(store: Store): string {
@@ -49,6 +49,18 @@ function truncateRedo(store: Store, task: TaskState): void {
   }
 }
 
+function capTaskHistory(store: Store, task: TaskState): void {
+  if (task.checkpoints.length <= MAX_CHECKPOINTS) {
+    return;
+  }
+  const drop = task.checkpoints.length - MAX_CHECKPOINTS;
+  const removed = task.checkpoints.splice(0, drop);
+  for (const cp of removed) {
+    removeCheckpoint(store, cp.seq);
+  }
+  task.cursor = Math.max(0, task.cursor - drop);
+}
+
 export function advance(store: Store, task: TaskState): TaskState {
   normalizeTask(task);
   const nextIndex = Math.min(task.index + 1, Math.max(task.steps.length - 1, 0));
@@ -58,6 +70,8 @@ export function advance(store: Store, task: TaskState): TaskState {
   task.checkpoints.push({ seq: cp.seq, step: nextIndex, label: cp.label });
   task.cursor = task.checkpoints.length - 1;
   task.index = nextIndex;
+  // task.json must not accumulate checkpoints forever either (audit #11).
+  capTaskHistory(store, task);
   return saveTask(store, task);
 }
 

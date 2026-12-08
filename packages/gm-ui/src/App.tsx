@@ -146,6 +146,8 @@ export function App(): JSX.Element {
             await host.activate(status.id, makeContext({ id: "" }));
           }
         }
+        // Debug/diagnostic hook only: exposes which modules loaded/activated.
+        // Tests read it to assert host wiring; never used for runtime logic.
         window.__GM_MOD_HOST__ = host.globals();
         setHealth(await fetchHealth());
         await refreshProjects();
@@ -163,6 +165,11 @@ export function App(): JSX.Element {
   }, []);
 
   useEffect(() => {
+    // Wait until loadSession() has populated the token: the SSE endpoint now
+    // authenticates via ?token= (audit #16).
+    if (!ready) {
+      return;
+    }
     const unsubscribe = subscribeEvents((event) => {
       if (event && "type" in event) {
         if (selectedRef.current) {
@@ -186,7 +193,7 @@ export function App(): JSX.Element {
       }
     });
     return unsubscribe;
-  }, []);
+  }, [ready]);
 
   async function selectProject(id: string): Promise<void> {
     setSelectedId(id);

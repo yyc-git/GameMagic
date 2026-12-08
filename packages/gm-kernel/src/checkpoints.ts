@@ -3,6 +3,7 @@ import * as path from "node:path";
 import { CheckpointInfo, Store } from "./types";
 
 export const MAX_CHECKPOINTS = 50;
+export const MAX_ARCHIVED_CHECKPOINTS = 200;
 
 function checkpointRoot(store: Store): string {
   return path.join(store.root, store.metaDir, "checkpoints");
@@ -93,18 +94,32 @@ function findCheckpoint(store: Store, seq: number): CheckpointInfo | null {
   );
 }
 
-function capHistory(store: Store): void {
-  const all = listCheckpoints(store);
-  if (all.length <= MAX_CHECKPOINTS) {
+function capArchive(store: Store): void {
+  const archived = listArchivedCheckpoints(store);
+  if (archived.length <= MAX_ARCHIVED_CHECKPOINTS) {
     return;
   }
-  const oldest = all.slice(0, all.length - MAX_CHECKPOINTS);
-  const target = archiveRoot(store);
-  fs.mkdirSync(target, { recursive: true });
+  const oldest = archived.slice(0, archived.length - MAX_ARCHIVED_CHECKPOINTS);
   for (const cp of oldest) {
-    const dest = path.join(target, path.basename(cp.dir));
-    fs.renameSync(cp.dir, dest);
+    fs.rmSync(cp.dir, { recursive: true, force: true });
   }
+}
+
+function capHistory(store: Store): void {
+  const all = listCheckpoints(store);
+  if (all.length > MAX_CHECKPOINTS) {
+    const oldest = all.slice(0, all.length - MAX_CHECKPOINTS);
+    const target = archiveRoot(store);
+    fs.mkdirSync(target, { recursive: true });
+    for (const cp of oldest) {
+      const dest = path.join(target, path.basename(cp.dir));
+      // Re-snapshotting the same seq (tests do this) must not throw EEXIST.
+      fs.rmSync(dest, { recursive: true, force: true });
+      fs.renameSync(cp.dir, dest);
+    }
+  }
+  // The archive itself must not grow without bound (audit #10).
+  capArchive(store);
 }
 
 export function snapshot(store: Store, label: string): CheckpointInfo {
@@ -131,7 +146,12 @@ export function restore(store: Store, seq: number): CheckpointInfo {
 }
 
 export function removeCheckpoint(store: Store, seq: number): boolean {
-  const found = listCheckpoints(store).find((item) => item.seq === seq);
+  // Search the live set AND the archive: truncated redo entries may already
+  // have been rolled into checkpoints-archive, and leaving them behind would
+  // create permanent orphans (audit #11).
+  const found =
+    listCheckpoints(store).find((item) => item.seq === seq) ??
+    listArchivedCheckpoints(store).find((item) => item.seq === seq);
   if (!found) {
     return false;
   }

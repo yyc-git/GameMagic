@@ -252,14 +252,24 @@ export async function downloadToFile(url: string, target: string): Promise<strin
   return hash.digest("hex");
 }
 
+function psQuote(value: string): string {
+  // PowerShell single-quoted literals escape a single quote by doubling it.
+  return `'${value.replace(/'/g, "''")}'`;
+}
+
 function extractArchive(archive: string, destination: string): void {
   fs.mkdirSync(destination, { recursive: true });
   if (/\.zip$/i.test(archive)) {
     if (process.platform === "win32") {
       const result = spawnSync(
         "powershell",
-        ["-NoProfile", "-Command", `Expand-Archive -LiteralPath '${archive}' -DestinationPath '${destination}' -Force`],
-        { windowsHide: true, encoding: "utf8" }
+        [
+          "-NoProfile",
+          "-NonInteractive",
+          "-Command",
+          `Expand-Archive -LiteralPath ${psQuote(archive)} -DestinationPath ${psQuote(destination)} -Force`
+        ],
+        { windowsHide: true, encoding: "utf8", shell: false }
       );
       if (result.status !== 0) {
         throw new Error(`解压失败: ${result.stderr || result.status}`);
@@ -289,10 +299,13 @@ export async function provisionFrom(
   url = process.env.GM_AGENT_URL || PLACEHOLDER_URL,
   expectedSha256 = process.env.GM_AGENT_SHA256 || ""
 ): Promise<{ installed: boolean; dir: string; sha256: string }> {
+  if (!/^[a-f0-9]{64}$/i.test(expectedSha256)) {
+    throw new Error("拒绝下载：必须提供合法的 sha256（GM_AGENT_SHA256）");
+  }
   const dir = agentInstallDir();
   const archive = path.join(dir, `.download-${Date.now()}${path.extname(new URL(url).pathname)}`);
   const sha256 = await downloadToFile(url, archive);
-  if (expectedSha256 && sha256.toLowerCase() !== expectedSha256.toLowerCase()) {
+  if (sha256.toLowerCase() !== expectedSha256.toLowerCase()) {
     fs.rmSync(archive, { force: true });
     throw new Error(`sha256 校验失败: 期望 ${expectedSha256}, 实际 ${sha256}`);
   }

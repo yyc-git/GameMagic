@@ -6,6 +6,7 @@ const config: Config = {
   testMatch: ["<rootDir>/test/**/*.test.ts", "<rootDir>/test/**/*.steps.ts"],
   moduleNameMapper: {
     "^gm-protocol$": "<rootDir>/../gm-protocol/src/index.ts",
+    "^gm-kernel$": "<rootDir>/src/index.ts",
     "^gm-shared$": "<rootDir>/../gm-shared/src/index.ts"
   },
   transform: {

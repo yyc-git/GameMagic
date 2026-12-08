@@ -13,7 +13,7 @@ import type {
   WorkApplyResult
 } from "gm-protocol";
 import { PATCH_EXAMPLE, validatePatch } from "gm-protocol";
-import { workRoot } from "./config";
+import { repoRoot, workRoot } from "./config";
 import { emitEvent } from "./core";
 import { fail } from "./errors";
 import { assertWithin, projectDir } from "./paths";
@@ -219,9 +219,34 @@ function copyTree(src: string, dst: string, rel = ""): void {
   }
 }
 
+function linkNodeModules(projectRoot: string, overlay: string): void {
+  const target = path.join(overlay, "node_modules");
+  if (fs.existsSync(target)) {
+    return;
+  }
+  const candidates = [
+    path.join(projectRoot, "node_modules"),
+    path.join(repoRoot(), "node_modules")
+  ];
+  const source = candidates.find((candidate) => fs.existsSync(candidate));
+  if (!source) {
+    return;
+  }
+  try {
+    fs.symlinkSync(source, target, process.platform === "win32" ? "junction" : "dir");
+  } catch {
+    // If symlinks are unavailable the check will fail loudly instead of
+    // silently pretending to run (no node_modules => jest cannot resolve).
+  }
+}
+
 function buildOverlay(projectRoot: string, patch: Patch): string {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), "gm-cage-"));
   copyTree(projectRoot, dir);
+  // Check #7 runs the project's tests. The real project's node_modules is
+  // skipped during copy, so link it in; otherwise any real project fails with
+  // "jest not found" (audit #8).
+  linkNodeModules(projectRoot, dir);
   for (const file of patch.files) {
     const target = assertWithin(dir, normalize(file.path));
     fs.mkdirSync(path.dirname(target), { recursive: true });
@@ -459,14 +484,39 @@ function checkTests(overlay: string): CageCheck {
       detail: `${scenarios} 个场景存在，但项目没有 test 脚本，无法执行回归`
     };
   }
-  const npm = process.platform === "win32" ? "npm.cmd" : "npm";
-  const result = spawnSync(npm, ["test", "--silent"], {
-    cwd: overlay,
-    encoding: "utf8",
-    timeout: 180000,
-    windowsHide: true,
-    shell: process.platform === "win32"
-  });
+  // Never invoke a shell and never run an arbitrary `npm run <script>`: the
+  // fixed `test` script is the only entry, and it is executed through the
+  // host's own jest binary with --rootDir pointed at the overlay. This removes
+  // both the win32 shell-injection RCE (audit #7) and the missing-node_modules
+  // failure (audit #8).
+  let jestCli = "";
+  try {
+    // `jest/bin/jest.js` is blocked by the package "exports" map on modern
+    // Node; resolving package.json is stable.
+    const pkg = require.resolve("jest/package.json");
+    jestCli = path.join(path.dirname(pkg), "bin", "jest.js");
+  } catch {
+    jestCli = "";
+  }
+  if (!jestCli || !fs.existsSync(jestCli)) {
+    return {
+      id: 7,
+      name: CHECK_NAMES[7],
+      ok: false,
+      detail: `${scenarios} 个场景存在，但找不到宿主 jest，无法执行回归`
+    };
+  }
+  const result = spawnSync(
+    process.execPath,
+    [jestCli, "--rootDir", overlay, "--runInBand", "--silent"],
+    {
+      cwd: overlay,
+      encoding: "utf8",
+      timeout: 180000,
+      windowsHide: true,
+      shell: false
+    }
+  );
   const output = `${result.stdout || ""}${result.stderr || ""}`;
   const failedMatch = /Tests?:\s+(\d+) passed,\s+(\d+) failed/.exec(output);
   const totalMatch = /Tests?:\s+(\d+) passed,\s+(\d+) total/.exec(output);

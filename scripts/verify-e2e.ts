@@ -93,7 +93,9 @@ async function main(): Promise<void> {
   if (!bundle.ok) {
     fail(`module bundle ${newGame.entryUrl} not served`);
   }
-  const session = (await fetch(base + "/api/session").then((res) => res.json())) as { token: string };
+  const session = (await fetch(base + "/api/session", { method: "POST" }).then((res) =>
+    res.json()
+  )) as { token: string };
   const rpc = await fetch(base + "/api/rpc", {
     method: "POST",
     headers: { "Content-Type": "application/json", "X-GM-Token": session.token },

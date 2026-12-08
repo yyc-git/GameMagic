@@ -3,6 +3,9 @@ import * as os from "node:os";
 import * as path from "node:path";
 
 export const META_DIR = ".gamemagic";
+// Single source of truth for the daemon version reported by both /api/health
+// and sys.health (audit #18).
+export const DAEMON_VERSION = "0.2.0";
 // 仅用于本地 Vite dev server（默认 5173）跨源访问 daemon；daemon 自己服务的 UI 属同源。
 export const DEV_ORIGIN = "http://127.0.0.1:5173";
 

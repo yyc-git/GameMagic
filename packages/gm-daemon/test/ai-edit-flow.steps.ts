@@ -2,9 +2,11 @@ import { createHash } from "node:crypto";
 import * as fs from "node:fs";
 import * as path from "node:path";
 import { defineFeature, loadFeature } from "jest-cucumber";
-import { normalizeTrace, RPC, type RawMessage } from "gm-protocol";
+import { normalizeTrace, RPC, type CageCheck, type RawMessage } from "gm-protocol";
 import { run as newGameRun } from "../../../platform-modules/flow-new-game/src/index";
 import { run as runGameRun } from "../../../platform-modules/flow-run-game/src/index";
+import { apply as aiEditApply } from "../../../platform-modules/flow-ai-edit/src/index";
+import { workApply } from "../src/work";
 import { createHermesStub, clearHermesEnv, type HermesStub } from "./hermes-stub";
 import { makeContext, startTestDaemon, type TestDaemon } from "./helpers";
 
@@ -35,6 +37,15 @@ function workDir(runId: string): string {
 function hash(file: string): string {
   return createHash("sha256").update(fs.readFileSync(file)).digest("hex");
 }
+function allGreen(): CageCheck[] {
+  return ([1, 2, 3, 4, 5, 6, 7] as const).map((id) => ({
+    id,
+    name: String(id),
+    ok: true,
+    detail: "ok"
+  }));
+}
+
 function msg(partial: Partial<RawMessage>): RawMessage {
   return {
     id: partial.id ?? "m",
@@ -297,12 +308,21 @@ defineFeature(feature, (test) => {
       const created = await api.rpc<{ runId: string }>(RPC.work.create, { projectId: "demo" });
       runId = created.runId;
     });
-    when(/^调用 work\.apply 应用该路径$/, async () => {
-      response = await api.rpcRaw(RPC.work.apply, {
-        projectId: "demo",
-        runId,
-        paths: ["../../evil.txt"]
-      });
+    when(/^调用 work\.apply 应用该路径$/, () => {
+      // Direct public work.apply is gone; the internal applier still rejects
+      // traversal, and the cage is the only path that can reach it in prod.
+      let code = "";
+      try {
+        workApply({
+          projectId: "demo",
+          runId,
+          paths: ["../../evil.txt"],
+          checks: allGreen()
+        });
+      } catch (err) {
+        code = (err as { code?: string }).code ?? "";
+      }
+      response = { json: { ok: false, error: { code } } };
     });
     then(/^应返回 (E_[A-Z_]+)$/, (code: string) => {
       expect(response.json.ok).toBe(false);
@@ -350,8 +370,14 @@ defineFeature(feature, (test) => {
     and(/^应用第 2 个文件时强制失败$/, () => {
       expect(fs.statSync(path.join(projectDir(), "aaa.txt")).isDirectory()).toBe(true);
     });
-    when(/^调用 work\.apply$/, async () => {
-      response = await api.rpcRaw(RPC.work.apply, { projectId: "demo", runId });
+    when(/^调用 work\.apply$/, () => {
+      let code = "";
+      try {
+        workApply({ projectId: "demo", runId, checks: allGreen() });
+      } catch (err) {
+        code = (err as { code?: string }).code ?? "";
+      }
+      response = { json: { ok: code === "", error: code ? { code } : undefined } };
     });
     then(/^应恢复到 apply 前的快照 checkpointSeq$/, async () => {
       expect(response.json.ok).toBe(false);
@@ -390,8 +416,8 @@ defineFeature(feature, (test) => {
         content: updated
       });
     });
-    when(/^调用 work\.apply 应用全部变更$/, async () => {
-      applied = await api.rpc<any>(RPC.work.apply, { projectId: "demo", runId });
+    when(/^调用 work\.apply 应用全部变更$/, () => {
+      applied = workApply({ projectId: "demo", runId, checks: allGreen() });
     });
     then(/^应写入事件 ai\.patch\.applied 且包含 checkpointSeq$/, async () => {
       expect(typeof applied.checkpointSeq).toBe("number");
@@ -429,6 +455,50 @@ defineFeature(feature, (test) => {
     and(/^应写入事件 ai\.patch\.discarded$/, async () => {
       const events = await api.rpc<any[]>(RPC.state.eventsList, { projectId: "demo" });
       expect(events.some((event) => event.type === "ai.patch.discarded")).toBe(true);
+    });
+  });
+
+  test("生产 apply 必须经过七道笼子", ({ given, when, then, and }) => {
+    background(given);
+    let runId = "";
+    let result: any = null;
+
+    given(/^work 副本已修改 index\.html$/, async () => {
+      const created = await api.rpc<{ runId: string }>(RPC.work.create, { projectId: "demo" });
+      runId = created.runId;
+      const read = await api.rpc<{ content: string }>(RPC.fs.read, {
+        ref: { root: "work", projectId: "demo", runId, path: "index.html" }
+      });
+      const updated = read.content.replace(
+        "</main>",
+        '<div id="cage-marker">CAGE-APPLIED</div></main>'
+      );
+      await api.rpc(RPC.fs.write, {
+        ref: { root: "work", projectId: "demo", runId, path: "index.html" },
+        content: updated
+      });
+    });
+
+    when(/^调用 flow-ai-edit\.apply 应用$/, async () => {
+      result = await aiEditApply(makeContext(api, { id: "demo", name: "demo" }), runId);
+    });
+
+    then(/^返回的 checks 应包含第 1 到第 7 道且全部通过$/, () => {
+      expect(result.ok).toBe(true);
+      expect(result.checks.map((check: CageCheck) => check.id)).toEqual([1, 2, 3, 4, 5, 6, 7]);
+      expect(result.checks.every((check: CageCheck) => check.ok)).toBe(true);
+    });
+
+    and(/^真项目应写入 AI 修改后的文本$/, async () => {
+      const html = fs.readFileSync(path.join(projectDir(), "index.html"), "utf8");
+      expect(html).toContain("CAGE-APPLIED");
+      const events = await api.rpc<any[]>(RPC.state.eventsList, { projectId: "demo" });
+      expect(events.some((event) => event.type === "cage.passed")).toBe(true);
+      const gate2 = events.find(
+        (event) => event.type === "cage.check" && event.payload.id === 2
+      );
+      expect(gate2).toBeTruthy();
+      expect(gate2?.payload.ok).toBe(true);
     });
   });
 });

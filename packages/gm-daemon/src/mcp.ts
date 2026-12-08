@@ -1,15 +1,9 @@
-import * as fs from "node:fs";
 import type { IncomingMessage, ServerResponse } from "node:http";
-import * as path from "node:path";
 import type { ErrorCode } from "gm-protocol";
 import { GM_PROTOCOL_VERSION, RPC } from "gm-protocol";
 import { fail, isRpcFailure, RpcFailure } from "./errors";
-import { assertWithin, projectDir } from "./paths";
 import { dispatch } from "./rpc";
-import { procExec, procKill, procPoll, procSpawn } from "./proc";
-import { resolveTcbEntry, tcbEnsure } from "./tcb";
 import { ensureToken, tokenValid } from "./token";
-import { emitEvent } from "./core";
 
 /**
  * D21: hermes is an MCP client. This is a minimal Streamable-HTTP JSON-RPC 2.0
@@ -24,7 +18,6 @@ interface McpTool {
 }
 
 const MAX_BODY_BYTES = 1024 * 1024;
-const DEPLOY_ENV_ID = "meta3d-local-9gacdhjl439cff76";
 
 function refSchema(): Record<string, unknown> {
   return {
@@ -55,19 +48,17 @@ function objectArg(args: Record<string, unknown>, key: string): Record<string, u
   return value as Record<string, unknown>;
 }
 
-async function waitFor(url: string, attempts: number): Promise<boolean> {
-  for (let i = 0; i < attempts; i += 1) {
-    try {
-      const res = await fetch(url);
-      if (res.ok) {
-        return true;
-      }
-    } catch {
-      // not ready
-    }
-    await new Promise((resolve) => setTimeout(resolve, 100));
+/**
+ * MCP write surface is scoped to the isolated work root. The real `project`
+ * root is read-only for MCP clients (audit #3): an agent must go through the
+ * work copy + seven-gate cage before anything reaches a real project.
+ */
+function workWritableRef(args: Record<string, unknown>): Record<string, unknown> {
+  const ref = objectArg(args, "ref");
+  if (ref.root !== "work") {
+    fail("E_FORBIDDEN", "MCP 只允许写入 work 根，project 根只读");
   }
-  return false;
+  return ref;
 }
 
 const TOOLS: McpTool[] = [
@@ -85,14 +76,42 @@ const TOOLS: McpTool[] = [
   },
   {
     name: "fs_write",
-    description: "Write a UTF-8 file inside a whitelisted writable root.",
+    description: "Write a UTF-8 file inside the work root (project root is read-only).",
     inputSchema: {
       type: "object",
       required: ["ref", "content"],
       properties: { ref: refSchema(), content: { type: "string" } }
     },
     run: (args) =>
-      dispatch(RPC.fs.write, { ref: objectArg(args, "ref"), content: String(args.content ?? "") })
+      dispatch(RPC.fs.write, { ref: workWritableRef(args), content: String(args.content ?? "") })
+  },
+  {
+    name: "fs_mkdir",
+    description: "Create a directory inside the work root (project root is read-only).",
+    inputSchema: {
+      type: "object",
+      required: ["ref"],
+      properties: { ref: refSchema(), recursive: { type: "boolean" } }
+    },
+    run: (args) =>
+      dispatch(RPC.fs.mkdir, {
+        ref: workWritableRef(args),
+        recursive: args.recursive !== false
+      })
+  },
+  {
+    name: "fs_rm",
+    description: "Remove a path inside the work root (project root is read-only).",
+    inputSchema: {
+      type: "object",
+      required: ["ref"],
+      properties: { ref: refSchema(), recursive: { type: "boolean" } }
+    },
+    run: (args) =>
+      dispatch(RPC.fs.rm, {
+        ref: workWritableRef(args),
+        recursive: args.recursive !== false
+      })
   },
   {
     name: "work_create",
@@ -123,22 +142,24 @@ const TOOLS: McpTool[] = [
       })
   },
   {
-    name: "work_apply",
-    description: "Apply a work run to the project (snapshot guarded).",
+    name: "work_cageApply",
+    description: "Apply a work run to the project through the seven-gate cage.",
     inputSchema: {
       type: "object",
-      required: ["projectId", "runId"],
+      required: ["projectId", "runId", "spec", "patch"],
       properties: {
         projectId: { type: "string" },
         runId: { type: "string" },
-        paths: { type: "array", items: { type: "string" } }
+        spec: { type: "object" },
+        patch: { type: "object" }
       }
     },
     run: (args) =>
-      dispatch(RPC.work.apply, {
+      dispatch(RPC.work.cageApply, {
         projectId: stringArg(args, "projectId"),
         runId: stringArg(args, "runId"),
-        ...(Array.isArray(args.paths) ? { paths: args.paths } : {})
+        spec: objectArg(args, "spec"),
+        patch: objectArg(args, "patch")
       })
   },
   {
@@ -152,80 +173,6 @@ const TOOLS: McpTool[] = [
     description: "Redo one checkpoint of the current task.",
     inputSchema: { type: "object", required: ["projectId"], properties: { projectId: { type: "string" } } },
     run: (args) => dispatch(RPC.state.redo, { projectId: stringArg(args, "projectId") })
-  },
-  {
-    name: "deploy_run",
-    description: "Deploy the project to the configured TCB hosting environment.",
-    inputSchema: { type: "object", required: ["projectId"], properties: { projectId: { type: "string" } } },
-    run: async (args) => {
-      const projectId = stringArg(args, "projectId");
-      assertWithin(projectDir(projectId), ".");
-      const entry = resolveTcbEntry();
-      if (!entry) {
-        return { ok: false, url: "", error: "未找到 tcb CLI" };
-      }
-      const auth = await tcbEnsure({});
-      if (!auth.ok) {
-        return { ok: false, url: "", error: auth.hint ?? "tcb 未登录" };
-      }
-      const target = `/games/${projectId}/`;
-      const result = procExec({
-        cmd: "node",
-        args: [entry, "hosting", "deploy", ".", target, "-e", DEPLOY_ENV_ID],
-        cwd: { root: "project", projectId, path: "." },
-        timeoutMs: 120000
-      });
-      const ok = result.exitCode === 0;
-      if (ok) {
-        emitEvent(projectId, "deploy.done", { url: `https://${DEPLOY_ENV_ID}.tcloudbaseapp.com${target}` });
-      }
-      return {
-        ok,
-        url: ok ? `https://${DEPLOY_ENV_ID}.tcloudbaseapp.com${target}` : "",
-        error: ok ? undefined : (result.stderr || result.stdout || "部署失败").slice(0, 400)
-      };
-    }
-  },
-  {
-    name: "game_run",
-    description: "Start the project's dist/server.js and return its URL.",
-    inputSchema: {
-      type: "object",
-      required: ["projectId"],
-      properties: { projectId: { type: "string" }, port: { type: "number" } }
-    },
-    run: async (args) => {
-      const projectId = stringArg(args, "projectId");
-      const startPort = typeof args.port === "number" ? args.port : 43400;
-      for (let port = startPort; port < startPort + 10; port += 1) {
-        const spawned = procSpawn({
-          cmd: "node",
-          args: ["dist/server.js"],
-          cwd: { root: "project", projectId, path: "." },
-          env: { PORT: String(port) }
-        });
-        const url = `http://127.0.0.1:${port}/`;
-        if (await waitFor(url, 40)) {
-          emitEvent(projectId, "run.started", { url, pid: spawned.pid });
-          return { url, pid: spawned.pid, jobId: spawned.jobId };
-        }
-        procKill({ jobId: spawned.jobId, tree: true });
-      }
-      return { url: "", error: "没有可用端口" };
-    }
-  },
-  {
-    name: "game_stop",
-    description: "Stop a game server previously started by game_run.",
-    inputSchema: { type: "object", required: ["jobId"], properties: { jobId: { type: "string" } } },
-    run: async (args) => {
-      const jobId = stringArg(args, "jobId");
-      const poll = procPoll({ jobId });
-      if (poll.status === "running") {
-        procKill({ jobId, tree: true });
-      }
-      return { ok: true, jobId };
-    }
   }
 ];
 

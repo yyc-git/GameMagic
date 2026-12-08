@@ -56,6 +56,11 @@ export function satisfiesRange(version: string, range: string): boolean {
       return cmp === 0;
     }
     if (op === "^") {
+      // semver caret: for 0.x the minor is the "breaking" component, so
+      // ^0.2.3 must stay within 0.2.x (not allow 0.9.0).
+      if (target[0] === 0) {
+        return cmp >= 0 && v[0] === 0 && v[1] === target[1];
+      }
       return cmp >= 0 && v[0] === target[0];
     }
     if (op === "~") {

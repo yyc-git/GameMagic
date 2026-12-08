@@ -1,25 +1,32 @@
 import { spawnSync } from "node:child_process";
 import * as path from "node:path";
-import { resolveTcbEntry, TCB_ENTRY_HINT } from "../src/tcb";
+import { resolveTcbEntry } from "../src/tcb";
+import { createTcbStub, type TcbStub } from "./tcb-stub";
 
 describe("deploy CLI executability", () => {
-  test("resolves the tcb JS entry and executes --version", () => {
-    const entry = resolveTcbEntry();
-    if (!entry) {
-      throw new Error(`${TCB_ENTRY_HINT}\n安装指引: npm i -g @cloudbase/cli`);
-    }
-    expect(path.isAbsolute(entry)).toBe(true);
+  let stub: TcbStub | null = null;
 
-    const result = spawnSync(process.execPath, [entry, "--version"], {
+  afterEach(() => {
+    if (stub) {
+      stub.cleanup();
+      stub = null;
+    }
+  });
+
+  test("resolves an executable tcb JS entry and runs --version", () => {
+    // Hermetic: use the in-repo stub instead of depending on a globally
+    // installed @cloudbase/cli (audit #0-13).
+    stub = createTcbStub();
+    const entry = resolveTcbEntry();
+    expect(entry).toBeTruthy();
+    expect(path.isAbsolute(entry as string)).toBe(true);
+
+    const result = spawnSync(process.execPath, [entry as string, "--version"], {
       encoding: "utf8",
       timeout: 15000,
-      windowsHide: true
+      windowsHide: true,
+      shell: false
     });
-    if (result.error && (result.error as NodeJS.ErrnoException).code === "ETIMEDOUT") {
-      // The tcb CLI can be slow to exit on some machines; launching it already
-      // proves the resolved entry is executable. Entry resolution is the goal.
-      return;
-    }
     const output = `${result.stdout || ""}${result.stderr || ""}`;
     expect(result.error).toBeUndefined();
     expect(result.status).toBe(0);

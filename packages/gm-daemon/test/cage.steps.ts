@@ -319,6 +319,66 @@ defineFeature(feature, (test) => {
     });
   });
 
+  test("⑧有场景且有 test 脚本时第 7 道通过", ({ given, when, then }) => {
+    let checks: CageCheck[] = [];
+
+    given(/^一个隔离的临时项目 "([^"]+)" 与基础规范$/, (id: string) => {
+      projectId = id;
+      setupProject();
+    });
+
+    given(/^项目 inherited 下有一个场景且有可执行的 test 脚本$/, () => {
+      const dir = projectRoot();
+      const specs = path.join(dir, ".gamemagic", "specs", "inherited");
+      fs.mkdirSync(specs, { recursive: true });
+      fs.writeFileSync(
+        path.join(specs, "sample.feature"),
+        [
+          "Feature: inherited",
+          "  Scenario: inherited keeps working",
+          "    Given something",
+          "    When something",
+          "    Then something"
+        ].join("\n"),
+        "utf8"
+      );
+      fs.writeFileSync(
+        path.join(dir, "package.json"),
+        JSON.stringify(
+          {
+            name: "demo",
+            version: "1.0.0",
+            dependencies: {},
+            scripts: { test: "jest" }
+          },
+          null,
+          2
+        ),
+        "utf8"
+      );
+      fs.writeFileSync(
+        path.join(dir, "ok.test.js"),
+        "test('ok', () => { expect(1).toBe(1); });\n",
+        "utf8"
+      );
+    });
+
+    when(/^执行七道检测$/, async () => {
+      checks = await runCage(
+        baseSpec(),
+        makePatch({ "index.html": HTML_NEW_TARGET }),
+        projectRoot()
+      );
+    });
+
+    then(/^第 7 道应为通过$/, () => {
+      const testCheck = checks.find((check) => check.id === 7);
+      expect(testCheck).toBeTruthy();
+      expect(testCheck?.ok).toBe(true);
+      expect(testCheck?.detail).toContain("通过");
+    });
+  });
+
   test("七道全过才 apply", ({ given, when, then, and }) => {
     const spec = baseSpec();
     let result: Awaited<ReturnType<typeof cageAndApply>>;

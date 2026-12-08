@@ -186,6 +186,15 @@ export function workDiff(params: WorkDiffParams): WorkDiffResult {
 }
 
 export function workApply(params: WorkApplyParams): WorkApplyResult {
+  // Only the cage may write to a real project. A direct caller must present a
+  // complete, all-green seven-gate result or it is refused (audit #2).
+  if (
+    !Array.isArray(params.checks) ||
+    params.checks.length !== 7 ||
+    params.checks.some((check) => !check || check.ok !== true)
+  ) {
+    fail("E_CAGE_REQUIRED", "应用补丁必须经过七道笼子且全部通过");
+  }
   const projectRoot = projectDir(params.projectId);
   const runId = assertRunId(params.runId);
   const dest = path.join(workRoot(params.projectId), runId);

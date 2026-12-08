@@ -18,7 +18,7 @@ import {
 import { arch, DEV_ORIGIN, uiDist } from "./config";
 import { handleRpc } from "./rpc";
 import { handleMcp } from "./mcp";
-import { ensureToken } from "./token";
+import { ensureToken, readTokenHeader, tokenMatches } from "./token";
 import { GM_PROTOCOL_VERSION } from "gm-protocol";
 
 const CONTENT_TYPES: Record<string, string> = {
@@ -41,12 +41,27 @@ function sendRpcError(res: http.ServerResponse, status: number, code: string, me
   sendJson(res, status, { v: 1, id: "", ok: false, error: { code, message } });
 }
 
-function originAllowed(req: http.IncomingMessage, origin: string): boolean {
+function isLoopbackHost(hostname: string): boolean {
+  const host = hostname.replace(/^\[|\]$/g, "").toLowerCase();
+  return host === "127.0.0.1" || host === "localhost" || host === "::1";
+}
+
+function originAllowed(_req: http.IncomingMessage, origin: string): boolean {
   if (origin === DEV_ORIGIN) {
     return true;
   }
-  const host = req.headers.host;
-  return Boolean(host) && origin === `http://${host}`;
+  // Only trust loopback hostnames. We deliberately do NOT compare Origin to
+  // the Host header: under DNS rebinding both are the attacker's domain while
+  // the socket still lands on 127.0.0.1 (audit #4).
+  try {
+    const url = new URL(origin);
+    if (url.protocol !== "http:" && url.protocol !== "https:") {
+      return false;
+    }
+    return isLoopbackHost(url.hostname);
+  } catch {
+    return false;
+  }
 }
 
 function applyCors(req: http.IncomingMessage, res: http.ServerResponse): void {
@@ -261,6 +276,11 @@ async function handle(req: http.IncomingMessage, res: http.ServerResponse): Prom
   }
 
   if (pathname === "/mcp") {
+    const mcpOrigin = req.headers.origin;
+    if (mcpOrigin && !originAllowed(req, mcpOrigin)) {
+      sendJson(res, 403, { error: "Origin 不被允许" });
+      return;
+    }
     await handleMcp(req, res);
     return;
   }
@@ -279,6 +299,15 @@ async function handle(req: http.IncomingMessage, res: http.ServerResponse): Prom
   }
 
   if (pathname === "/api/stream" && req.method === "GET") {
+    // SSE carries prompts, file paths and model output; it must not be
+    // readable by an arbitrary local process (audit #16). EventSource cannot
+    // set headers, so the token may also arrive as ?token=.
+    const expected = ensureToken();
+    const provided = readTokenHeader(req) || url.searchParams.get("token") || "";
+    if (!tokenMatches(provided, expected)) {
+      sendJson(res, 401, { error: "缺少或错误的 X-GM-Token" });
+      return;
+    }
     streamSse(req, res);
     return;
   }
@@ -292,10 +321,16 @@ async function handle(req: http.IncomingMessage, res: http.ServerResponse): Prom
     return;
   }
 
-  if (pathname === "/api/session" && req.method === "GET") {
+  if (pathname === "/api/session") {
     const origin = req.headers.origin;
     if (origin && !originAllowed(req, origin)) {
       sendJson(res, 403, { error: "Origin 不被允许" });
+      return;
+    }
+    // Never hand out the token to a bare GET. A same-origin UI exchanges a
+    // POST so DNS-rebinding pages cannot read it cross-origin (audit #4).
+    if (req.method !== "POST") {
+      sendJson(res, 405, { error: "请使用 POST 获取会话令牌" });
       return;
     }
     sendJson(res, 200, {

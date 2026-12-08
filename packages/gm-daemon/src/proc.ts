@@ -13,6 +13,7 @@ import type {
   ProcSpawnResult
 } from "gm-protocol";
 import { repoRoot } from "./config";
+import { sanitizeChildEnv } from "./env";
 import { fail } from "./errors";
 import { resolveRef } from "./paths";
 import { registerChild } from "./core";
@@ -20,6 +21,9 @@ import { registerChild } from "./core";
 const ALLOWED_CMDS = new Set(["node", "tcb", "hermes"]);
 const MAX_OUTPUT_BYTES = 1024 * 1024;
 const MAX_LOG_CHUNKS = 2000;
+const MAX_CHUNK_BYTES = 256 * 1024;
+const MAX_JOBS = 200;
+const JOB_TTL_AFTER_EXIT_MS = 60_000;
 
 function assertCmd(cmd: unknown): string {
   if (typeof cmd !== "string" || !cmd) {
@@ -34,14 +38,42 @@ function assertCmd(cmd: unknown): string {
   return cmd;
 }
 
-function assertArgs(args: unknown): string[] {
+/**
+ * `node` is on the allow-list, but only as a script runner. Inline evaluation
+ * flags turn it into an arbitrary-code engine, so they are rejected outright
+ * (audit #6).
+ */
+function assertNodeArgs(args: string[]): void {
+  // Node options are only meaningful before the script path. Everything after
+  // the script (e.g. tcb's own `-e <envId>` flag) is a script argument and is
+  // harmless here.
+  const dangerous = /^--(?:eval|print|input-type)(?:=|$)/;
+  for (const arg of args) {
+    if (arg === "--") {
+      break;
+    }
+    if (!arg.startsWith("-")) {
+      // First positional = script path; remaining args belong to the script.
+      break;
+    }
+    if (/^-[ep]/.test(arg) || dangerous.test(arg)) {
+      fail("E_SPAWN_DENIED", `node 内联执行参数被拒绝: ${arg}`);
+    }
+  }
+}
+
+function assertArgs(cmd: string, args: unknown): string[] {
   if (args === undefined) {
     return [];
   }
   if (!Array.isArray(args) || args.some((arg) => typeof arg !== "string")) {
     fail("E_BAD_REQUEST", "args 必须为 string 数组");
   }
-  return args as string[];
+  const list = args as string[];
+  if (cmd === "node") {
+    assertNodeArgs(list);
+  }
+  return list;
 }
 
 function cwdFor(cwd: PathRef | undefined): string {
@@ -49,15 +81,15 @@ function cwdFor(cwd: PathRef | undefined): string {
 }
 
 function sanitizeEnv(env: unknown): NodeJS.ProcessEnv {
-  const base: NodeJS.ProcessEnv = { ...process.env };
+  const overrides: Record<string, string> = {};
   if (env && typeof env === "object") {
     for (const [key, value] of Object.entries(env as Record<string, unknown>)) {
-      if (/^[A-Za-z_][A-Za-z0-9_]*$/.test(key) && typeof value === "string") {
-        base[key] = value;
+      if (typeof value === "string") {
+        overrides[key] = value;
       }
     }
   }
-  return base;
+  return sanitizeChildEnv(overrides);
 }
 
 function truncate(text: string, max: number): string {
@@ -69,7 +101,7 @@ function truncate(text: string, max: number): string {
 
 export function procExec(params: ProcExecParams): ProcExecResult {
   const cmd = assertCmd(params.cmd);
-  const args = assertArgs(params.args);
+  const args = assertArgs(cmd, params.args);
   const cwd = cwdFor(params.cwd);
   const timeoutMs = Math.max(1, Math.min(Number(params.timeoutMs) || 120000, 600000));
   const maxOutputBytes = Math.max(
@@ -110,11 +142,26 @@ interface ProcJob {
   status: "running" | "exited";
   exitCode: number | null;
   chunks: ProcLogChunk[];
+  chunkBytes: number;
   stdoutTail: string;
   stderrTail: string;
 }
 
 const jobs = new Map<string, ProcJob>();
+
+function evictJobsIfNeeded(): void {
+  if (jobs.size <= MAX_JOBS) {
+    return;
+  }
+  for (const [id, job] of jobs) {
+    if (jobs.size <= MAX_JOBS) {
+      break;
+    }
+    if (job.status === "exited") {
+      jobs.delete(id);
+    }
+  }
+}
 
 function appendChunk(job: ProcJob, stream: "stdout" | "stderr", text: string): void {
   job.chunks.push({
@@ -123,14 +170,31 @@ function appendChunk(job: ProcJob, stream: "stdout" | "stderr", text: string): v
     text,
     ts: new Date().toISOString()
   });
-  if (job.chunks.length > MAX_LOG_CHUNKS) {
-    job.chunks.splice(0, job.chunks.length - MAX_LOG_CHUNKS);
+  job.chunkBytes += Buffer.byteLength(text, "utf8");
+  while (
+    job.chunks.length > MAX_LOG_CHUNKS ||
+    (job.chunkBytes > MAX_CHUNK_BYTES && job.chunks.length > 1)
+  ) {
+    const dropped = job.chunks.shift();
+    if (!dropped) {
+      break;
+    }
+    job.chunkBytes -= Buffer.byteLength(dropped.text, "utf8");
+  }
+}
+
+function scheduleJobCleanup(jobId: string): void {
+  const timer = setTimeout(() => {
+    jobs.delete(jobId);
+  }, JOB_TTL_AFTER_EXIT_MS);
+  if (typeof timer.unref === "function") {
+    timer.unref();
   }
 }
 
 export function procSpawn(params: ProcSpawnParams): ProcSpawnResult {
   const cmd = assertCmd(params.cmd);
-  const args = assertArgs(params.args);
+  const args = assertArgs(cmd, params.args);
   const cwd = cwdFor(params.cwd);
   const env = sanitizeEnv(params.env);
   const jobId = randomUUID();
@@ -141,6 +205,7 @@ export function procSpawn(params: ProcSpawnParams): ProcSpawnResult {
     status: "running",
     exitCode: null,
     chunks: [],
+    chunkBytes: 0,
     stdoutTail: "",
     stderrTail: ""
   };
@@ -158,12 +223,15 @@ export function procSpawn(params: ProcSpawnParams): ProcSpawnResult {
   child.on("exit", (code) => {
     job.status = "exited";
     job.exitCode = typeof code === "number" ? code : null;
+    scheduleJobCleanup(jobId);
   });
   child.on("error", (err) => {
     job.status = "exited";
     job.stderrTail = (job.stderrTail + err.message).slice(-4096);
+    scheduleJobCleanup(jobId);
   });
   jobs.set(jobId, job);
+  evictJobsIfNeeded();
   registerChild(child as unknown as Parameters<typeof registerChild>[0]);
   return { jobId, pid: child.pid };
 }

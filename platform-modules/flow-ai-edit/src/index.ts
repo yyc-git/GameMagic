@@ -3,10 +3,12 @@ import type {
   AgentEvent,
   AgentTask,
   AiTrace,
+  CageSpec,
   HermesClassification,
   HermesRunResult,
   ModContext,
-  WorkApplyResult,
+  Patch,
+  WorkCageApplyResult,
   WorkDiffResult
 } from "gm-protocol";
 import { normalizeTrace, RPC } from "gm-protocol";
@@ -67,16 +69,50 @@ export async function run(ctx: ModContext, prompt: string): Promise<AiEditResult
   return { ok: true, runId, sessionId: result.sessionId, trace, diff };
 }
 
+/**
+ * Production apply path. The UI "apply" button lands here, and it MUST go
+ * through the seven-gate cage — never straight to work.apply (audit #2).
+ *
+ * The flow owns the task declaration: scope is the set of files the agent
+ * actually changed in the work copy, which the platform then validates with
+ * the same cage used by every other writer.
+ */
 export async function apply(
   ctx: ModContext,
   runId: string,
   paths?: string[]
-): Promise<WorkApplyResult> {
-  return ctx.rpc.call<WorkApplyResult>(RPC.work.apply, {
-    projectId: ctx.project.id,
+): Promise<WorkCageApplyResult> {
+  const projectId = ctx.project.id;
+  const diff = await ctx.rpc.call<WorkDiffResult>(RPC.work.diff, { projectId, runId });
+  const wanted = paths ? new Set(paths) : null;
+  const changed = diff.files.filter((file) => !wanted || wanted.has(file.path));
+  // Patch is whole-file writes only; deletions are already reflected in the
+  // work copy and are carried through by work.apply under cage supervision.
+  const writable = changed.filter((file) => file.status !== "deleted");
+
+  const files = [];
+  for (const file of writable) {
+    const read = await ctx.rpc.call<{ content: string }>(RPC.fs.read, {
+      ref: { root: "work", projectId, runId, path: file.path }
+    });
+    files.push({ path: file.path, content: read.content });
+  }
+  const patch: Patch = {
+    files,
+    summary: `AI edit apply (${runId})`
+  };
+  const spec: CageSpec = {
+    scope: writable.map((file) => file.path),
+    mechanismPaths: [],
+    dependenciesLocked: true,
+    mustTouch: writable.map((file) => file.path),
+    runtime: { path: "index.html", selector: "body" }
+  };
+  return ctx.rpc.call<WorkCageApplyResult>(RPC.work.cageApply, {
+    projectId,
     runId,
-    paths,
-    mode: "whole-file"
+    spec,
+    patch
   });
 }
 

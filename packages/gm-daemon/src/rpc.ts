@@ -14,12 +14,12 @@ import {
   snapshot,
   undo as kernelUndo
 } from "gm-kernel";
-import { META_DIR } from "./config";
+import { DAEMON_VERSION, META_DIR } from "./config";
 import { fail, isRpcFailure, RpcFailure } from "./errors";
 import { ensureToken, tokenValid } from "./token";
 import { resolveRef } from "./paths";
 import { procExec, procKill, procLogs, procPoll, procSpawn } from "./proc";
-import { workApply, workCreate, workDiff, workDiscard, workList } from "./work";
+import { workCreate, workDiff, workDiscard, workList } from "./work";
 import { emitEvent, storeFor } from "./core";
 import { hermesMessages, hermesRun, hermesSessions, hermesStatus } from "./hermes";
 import { resolveTcbEntry, tcbEnsure, tcbStatus } from "./tcb";
@@ -186,6 +186,44 @@ function fsCopy(params: any): unknown {
   return { files };
 }
 
+// runtime guards (audit #15)
+
+function requireString(value: unknown, name: string): string {
+  if (typeof value !== "string" || !value) {
+    fail("E_BAD_REQUEST", `缺少或非法的参数 ${name}`);
+  }
+  return value;
+}
+
+function requireTaskState(value: unknown): TaskState {
+  if (!value || typeof value !== "object" || Array.isArray(value)) {
+    fail("E_BAD_REQUEST", "task 必须是对象");
+  }
+  const task = value as Partial<TaskState>;
+  if (!Array.isArray(task.steps) || task.steps.some((step) => typeof step !== "string")) {
+    fail("E_BAD_REQUEST", "task.steps 必须是字符串数组");
+  }
+  if (typeof task.index !== "number" || !Number.isFinite(task.index)) {
+    fail("E_BAD_REQUEST", "task.index 必须是数字");
+  }
+  if (
+    !Array.isArray(task.checkpoints) ||
+    task.checkpoints.some(
+      (cp) =>
+        !cp ||
+        typeof cp.seq !== "number" ||
+        typeof cp.step !== "number" ||
+        typeof cp.label !== "string"
+    )
+  ) {
+    fail("E_BAD_REQUEST", "task.checkpoints 结构非法");
+  }
+  if (typeof task.cursor !== "number" || !Number.isFinite(task.cursor)) {
+    fail("E_BAD_REQUEST", "task.cursor 必须是数字");
+  }
+  return task as TaskState;
+}
+
 // state.*
 
 function configPath(projectId: string): string {
@@ -232,7 +270,7 @@ function stateTaskGet(params: any): unknown {
 
 function stateTaskPut(params: any): unknown {
   const store = storeFor(params.projectId);
-  saveTask(store, params.task as TaskState);
+  saveTask(store, requireTaskState(params.task));
   return loadTask(store);
 }
 
@@ -315,7 +353,7 @@ function sysHealth(): Health {
   const entry = resolveTcbEntry();
   return {
     ok: true,
-    versions: { node: process.version, daemon: "0.2.0", protocol: GM_PROTOCOL_VERSION },
+    versions: { node: process.version, daemon: DAEMON_VERSION, protocol: GM_PROTOCOL_VERSION },
     hermes: hermesStatus(),
     agent: detectAgent(),
     tcb: { available: Boolean(entry), loggedIn: false, entry: entry ?? undefined }
@@ -324,7 +362,38 @@ function sysHealth(): Health {
 
 // dispatch
 
+const PROJECT_SCOPED_METHODS = new Set<string>([
+  RPC.state.snapshot,
+  RPC.state.restore,
+  RPC.state.checkpoints,
+  RPC.state.taskGet,
+  RPC.state.taskPut,
+  RPC.state.advance,
+  RPC.state.undo,
+  RPC.state.redo,
+  RPC.state.eventsAppend,
+  RPC.state.eventsList,
+  RPC.work.create,
+  RPC.work.diff,
+  RPC.work.discard,
+  RPC.work.list,
+  RPC.work.cageApply,
+  RPC.hermes.run
+]);
+
 export async function dispatch(method: string, params: any): Promise<unknown> {
+  if (!params || typeof params !== "object") {
+    fail("E_BAD_REQUEST", "params 必须是对象");
+  }
+  if (PROJECT_SCOPED_METHODS.has(method)) {
+    requireString(params.projectId, "projectId");
+  }
+  if (method === RPC.state.eventsAppend) {
+    requireString(params.type, "type");
+  }
+  if (method === RPC.hermes.run) {
+    requireString(params.prompt, "prompt");
+  }
   switch (method) {
     case RPC.fs.stat:
       return fsStat(params);
@@ -374,8 +443,8 @@ export async function dispatch(method: string, params: any): Promise<unknown> {
       return workCreate(params);
     case RPC.work.diff:
       return workDiff(params);
-    case RPC.work.apply:
-      return workApply(params);
+    // RPC.work.apply is not dispatchable from the public surface; the only
+    // writer is cageAndApply -> workApply (audit #2).
     case RPC.work.discard:
       return workDiscard(params);
     case RPC.work.list:

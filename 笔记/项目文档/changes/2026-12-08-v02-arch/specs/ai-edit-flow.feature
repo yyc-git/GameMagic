@@ -84,3 +84,9 @@ Feature: hermes 副本编辑到 patch 应用
     When 调用 work.discard {projectId:"demo",runId:"R1"}
     Then 副本目录应被删除
     And 应写入事件 ai.patch.discarded
+
+  Scenario: 生产 apply 必须经过七道笼子
+    Given work 副本已修改 index.html
+    When 调用 flow-ai-edit.apply 应用
+    Then 返回的 checks 应包含第 1 到第 7 道且全部通过
+    And 真项目应写入 AI 修改后的文本
