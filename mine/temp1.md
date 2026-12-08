@@ -1,0 +1,75 @@
+# 有问题啊
+
+- 
+> 七、M 阶段验收清单
+前置（当前未登录，实测报「无有效身份信息」）：
+node "%APPDATA%\npm\node_modules\@cloudbase\cli\bin\tcb" login
+cd D:\Github\GameMagic && yarn build:ui && yarn start
+打开 127.0.0.1
+建项目：需求里故意带 <script>alert(1)</script> → 应显示为纯文本、不弹窗
+点「运行」→ iframe 看到需求原文
+点「撤销上一步」→ 项目从列表消失
+建正常项目 → 点「部署」→ 拿到 URL 能打开
+临时挪走 hermes → 刷新，/api/health 报 available:false 且不崩
+
+测试文件怎么是.test.ts，怎么不是bdd啊？
+怎么没有引入e2e测试？
+
+- 
+> 点「撤销上一步」→ 项目从列表消失
+
+没有重做吗？
+
+- 运行后，显示有问题：
+GameMagic 项目
+需求原文：
+{{REQUIREMENT}}
+
+需求原文明明是：测试一下
+
+
+- 部署失败
+
+CloudBase CLI 2.11.6
+Try the tcb ai command to start your AI full-stack development experience
+unhandledRejection CloudBaseError: No valid identity information, please use cloudbase login to login
+    at HostingDeploy.<anonymous> (C:\Users\one\AppData\Roaming\npm\node_modules\@cloudbase\cli\dist\standalone\cli.js:280648:27)
+    at Generator.next (<anonymous>)
+    at fulfilled (C:\Users\one\AppData\Roaming\npm\node_modules\@cloudbase\cli\dist\standalone\cli.js:280497:58)
+    at process.processTicksAndRejections (node:internal/process/task_queues:104:5) {
+  original: null,
+  code: '',
+  requestId: '',
+  action: '',
+  meta: {}
+}
+× No valid identity information, please use cloudbase login to login
+CloudBase 部署失败，已回退到本地静态 URL；请先确认已登录 tcb（tcb login）。tcb 入口: C:\Users\one\AppData\Roaming\npm\node_modules\@cloudbase\cli\bin\tcb
+本地回退: file:///D:/Github/GameMagic-projects/project-1796693817248/index.html
+项目列表
+
+# 有疑问
+
+- 怎么没有让用户接入自己的hermes啊?
+
+- 说清楚当前是如何实现的？用户操作的流程是什么，每一步都做了什么，每一步如何实现的？事件朔源、模组是如何实现的？方案是如何落实的？
+依次把这些问题都要说清楚！
+
+
+
+
+另外：
+ui也要bdd测试，可以用jest快照来测试；
+
+> 运行	按钮→iframe	POST /api/projects/:id/run	起 node server.cjs（项目目录），端口 43200 起递增，返回 http://127.0.0.1:43xxx/
+> 部署	按钮	POST /api/projects/:id/deploy	tcb hosting deploy <项目> /games/<id>/ -e <envId>，失败回退 file:// 本地 URL
+
+要知道这是在浏览器啊，怎么能用node, tcb命令？
+
+> 整个过程中 hermes 一次都没参与 —— 这就是你问的"怎么没让用户接入 hermes"的答案：V0.1 里根本没有 AI 参与开发，全是文件操作。
+
+这个不对啊，要用用户的本地hermes啊！这个是核心流程要跑通啊
+
+
+- 模组怎么没用游戏中模组的架构啊？而且怎么都是nodejs？这个平台是运行在浏览器中的！
+

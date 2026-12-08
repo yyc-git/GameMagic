@@ -3,6 +3,7 @@
 > 仓：`D:\Github\GameMagic`（独立开源仓，monorepo）
 > 变更目录：`笔记/项目文档/changes/2026-12-08-v02-arch/`
 > 性质：**纯方案轮**。本文只描述目标架构、契约、迁移与验收，不含任何业务实现代码。
+> 🔴 更正（2026-12-08，用户指出）：`D4` 的原用户决策只有「hermes 最小闭环（改副本→出 patch→应用才写回）」；**副本路径 `.gamemagic/work/<run-id>/` 是 bot 细化的实现细节**，原文中把它标成「D4 已细化 / D4 字面」属越权冒充，已改。
 > 继承事实：凡标「见继承上下文 #N」的，直接沿用 `.opencode-brief-v02-plan.md` ① 表中已核实到 `file:line` 的结论，**本轮不重查**。
 
 ---
@@ -17,7 +18,7 @@
 | 模组形态 | `platform-modules/*/index.js`（CommonJS JS，见继承上下文 #14） | `src/index.ts` + webpack → `dist/static/js/main.js`（对齐 GTS-Play，见继承上下文 #1/#2） |
 | 系统调用 | 散落在 daemon/模组里 | 统一收敛到 daemon 原语：`fs.* / proc.* / state.* / work.* / hermes.* / auth.tcb.* / sys.*`（D2） |
 | 契约 | 类型散在 `gm-shared`，流程靠 `module.json.params.action` | 新增 `gm-protocol`（类型 + 常量 + stage 词表），对齐 `unit-protocol`（见继承上下文 #2/#3） |
-| AI 编辑 | 无 | `hermes -z` 在 `.gamemagic/work/<run-id>/` 副本里跑，按 `sessions.cwd` 取会话，`messages` 取思考，diff 成 patch，用户点「应用」才写真项目（D3/D4） |
+| AI 编辑 | 无 | `hermes -z` 在 `.gamemagic/work/<run-id>/` 副本里跑，按 `sessions.cwd` 取会话，`messages` 取思考，diff 成 patch，用户点「应用」才写真项目（D3 + bot 细化的 D4 实现） |
 | 思考展示 | 无 | 平台 stage 词表归一化（分析→规划→编辑→校验→完成）+ 原文可折叠（D5） |
 | 撤销 | 只有 `undo`，`pop()` 不可逆（见继承上下文 #15） | `{checkpoints[], cursor}` 游标模型，`undo→redo→undo` 可往返 |
 | 部署 | 依赖手工 `tcb login`，失败即报错 | 读 `~/.teo-credentials.json` 自动 `tcb login -k`（D8 需求） |
@@ -272,7 +273,7 @@ gm-shared → 删除或薄 re-export 一版（D16）
 **结论**
 - 用 `hermes -z <prompt> --in <workDir> --safe-mode` 非交互执行（见继承上下文 #6/#8），**不解析 stdout**。
 - 跑完按 **`sessions.cwd = <workDir>`** 定位会话（见继承上下文 #9），再读 `messages` 取结构化思考（见继承上下文 #10）。
-- 副本位于 `<project>/.gamemagic/work/<runId>/`（D4）；复制时排除 `.gamemagic` 自身以防递归。
+- 副本位于 `<project>/.gamemagic/work/<runId>/`（**bot 细化，非用户拍板**；D13 已定项目内）；复制时排除 `.gamemagic` 自身以防递归。
 - 并发用 `runId` 隔离副本目录，`cwd` 天然区分会话；超时/取消用 `proc.kill` 树杀（复用 `core.ts:61-74` 的 `taskkill /T /F` 思路）。
 
 **实现形态**
@@ -808,7 +809,7 @@ export interface RpcError { code:keyof typeof ERROR_CODES; message:string; detai
 | D10 | 是否给每个模组发 per-mod capability token（服务端细粒度鉴权） | 推荐 V0.3 做；V0.2 先用"全局 Token + 客户端 permissions + 服务端方法白名单" | Q1/Q2/Q11 |
 | D11 | 读 `state.db` 的实现：`node:sqlite`（Node 22 实验） / `better-sqlite3` / 子进程 | 推荐 `node:sqlite`（零依赖、只读），失败回退 `better-sqlite3` | Q4 |
 | D12 | apply 单位最终确认：文件级整替（推荐）vs unified 精确补丁 | 文件级整替 + 冲突哈希检测 | Q6 |
-| D13 | work 副本位置：`<project>/.gamemagic/work/<runId>`（D4 字面）vs 项目外全局 `.work` | 推荐项目外全局（避免复制排除自身、避免污染项目）；若必须遵 D4 字面则严格排除 `.gamemagic` | Q4/Q6 |
+| ~~D13~~ | ~~work 副本位置~~ → **已定（bot 决定，实现细节，不占拍板名额）**：项目内 `<project>/.gamemagic/work/<runId>/`，复制时排除 `.gamemagic` 自身；`.gamemagic` 已在 `.gitignore`，不污染 git，项目自包含 | — | Q4/Q6 |
 | D14 | tcb 密钥传递：`login -k`（已知泄露面）vs 直接写 tcb 认证文件 | 先 `login -k` + 脱敏；并行验证写认证文件格式后再切 | Q8 |
 | D15 | `gm-ui` 构建工具：Vite（继承上下文 #18）vs 保留现 `build.mjs`(esbuild) | 推荐 Vite（与 #18 一致、dev 5173 已有白名单） | Q9 |
 | D16 | `gm-shared` 去留：合并进 `gm-protocol` vs 保留薄 re-export 一版 | 推荐保留一版 re-export 过渡，V0.3 删除 | Q3/Q12 |
