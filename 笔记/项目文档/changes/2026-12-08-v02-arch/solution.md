@@ -817,6 +817,15 @@ export interface RpcError { code:keyof typeof ERROR_CODES; message:string; detai
 | D18 | hermes 真跑测试是否进 CI | 推荐默认 `@live` 跳过，手动/夜间跑 | Q10 |
 | D19 | checkpoint 历史上限与归档策略（防无限复制） | 推荐 50 个上限，超出归档最旧 | Q7 |
 | D20 | AI 编辑是否做成第 4 个前端模组 `flow-ai-edit`（推荐）还是并入 UI 面板 | 推荐独立模组（逻辑在模组、daemon 只原语） | Q2/Q4 |
+| **D21** | daemon 是否同时暴露 MCP server | **A（用户已拍）**：HTTP(浏览器) + MCP(hermes) 双通道，同一套能力与守卫 | Q1/Q11 |
+| **D22** | 本地版交付物 | **A（用户已拍）**：单文件 exe（Node SEA，~45–60MB）双击即用 | Q9 |
+| **D23** | 是否引入 Electron | **C（用户已拍）**：现在不做；需要时加"壳"（只加载 127.0.0.1，逻辑不进壳） | Q9 |
+| **D24** | Agent 抽象与实现顺序 | **A（用户已拍）**：抽象 `AgentAdapter`，V0.2 只 Hermes，V0.3 加 DirectAPI | Q4 |
+| **D25** | 无 AI 降级档 | **B（用户已拍）**：不做（纯模板直出不是卖点） | — |
+| **D26** | 用户端质量闸 | **A（用户已拍）**：四道闸（流程/测试/审核/回归）不可跳过 + 失败自动回退 | Q10 |
+| **D27** | 沉淀形态（跨 agent） | **A（用户已拍）**：只用 AGENTS.md + rules/ + scripts/ + specs/，不依赖 agent 私有特性 | Q10 |
+| **D28** | 判定标准归属 | **A（用户已拍）**：场景/断言/审核规则/门禁阈值/方案结构必须来自平台预置或模板，AI 只填参数 | Q5/Q10 |
+| **D29** | 回归场景来源 | **A（用户已拍）**：三层（能力层模块作者写 / 项目层自动派生 / 变更层模板填值）+ spec-sanity-check | Q10 |
 
 ---
 
@@ -836,7 +845,105 @@ export interface RpcError { code:keyof typeof ERROR_CODES; message:string; detai
 
 ---
 
-## 10. 自检（④⑥⑨ 是否全落）
+## 10. 用户端质量保证 · Agent 抽象 · 交付形态（2026-12-08 用户拍板 D21–D29）
+
+### 10.1 🔴 铁规（D28）：判定标准不得由 AI 生成
+
+> **凡"判定标准"类——测试场景、验收断言、审核规则、门禁阈值、方案结构——必须来自平台预置或模板；AI 只能填参数，不能定义或修改标准。**
+
+口诀：**AI 可以改数，不能自己改尺子**。落地：能写成脚本的判定，不许只写在提示词里（提示词靠模型自觉，脚本确定）。
+
+### 10.2 回归场景三层（D29）：用户写不了
+
+```
+game-modules/<能力>/                    ← 平台作者写（跟模块版本走）
+├── module.json
+└── specs/acceptance.feature            ← 该能力的验收场景
+
+用户项目 .gamemagic/specs/
+├── inherited/                          ← 装了哪些模块就自动聚合（只读）
+└── changes/<taskId>/                   ← 本次变更（模板生成，AI 只填值）
+```
+
+| 层 | 谁写 | 用户权限 | AI 权限 |
+|---|---|---|---|
+| 能力层 `acceptance.feature` | 平台作者 | 不可见 | 不可改 |
+| 项目层 `inherited/` | 平台自动派生 | 只读 | 不可改 |
+| 变更层 `changes/` | 固定模板 | 隐式 | **只能填"测什么"** |
+
+变更层模板（任何新功能只能落进这三类，不许新增类别）：
+```gherkin
+Scenario: <新功能> 正常路径
+Scenario: <新功能> 边界/非法输入
+Scenario: 既有功能不受影响
+```
+
+回归闸跑 = `inherited/` 全量 + `changes/` 全量 → 加功能时老场景必被重跑，改坏立刻红。
+
+**有效性四道保证**：① 能力层场景由模块作者写（非 AI 现编）② 随模块版本升级，`inherited/` 自动更新 ③ AI 受模板约束（只填值，不改结构/断言）④ **`spec-sanity-check.mjs` 机器校验**（Given-When-Then 齐全；断言指向可观测结果；禁 `expect(true)`、禁只测中间变量、禁 skip）
+
+### 10.3 用户端四道闸（D26）：不可跳过
+
+```
+用户点「加功能」→ 平台强制：
+ ① 流程闸  只能走平台定义步骤，无"跳过"选项
+ ② 测试闸  平台先写场景 → 必须真红(RED) → 实现 → 必须真绿(GREEN)
+ ③ 审核闸  独立审核 agent（实现者不自审）
+ ④ 回归闸  inherited/ + changes/ 全量 + 视觉对比
+ → 展示「改了 N 个文件 / 测试通过 / 点这里看效果」→ 用户「接受 / 放弃」
+```
+
+用户**没有**的选项：跳过测试、不写场景直接实现、改门禁/评分标准、让 AI 改机制（只能改值/换内容）。
+失败 → **自动回退到上一快照**（用户零操作）。诚实边界：平台保证**下限**（不崩/不越界/测试过/不破既有）；**上限（好玩/手感）由用户点「运行」亲判**。
+
+### 10.4 方案确认 = 选能力包（不写方案）
+
+用户端**不存在"AI 现编方案"**：需求 → 能力匹配 → 参数确认 → AI 按该能力包实现规范接线。被拒给两条出路：① 换近似能力 ② 提能力提案（人审后进平台）。AI 自由度 = 能力映射 + 参数值。
+
+### 10.5 Agent 抽象（D24）
+
+```ts
+interface AgentAdapter { run(task: AgentTask): AsyncIterable<AgentEvent> }
+```
+| Adapter | 场景 | 版本 |
+|---|---|---|
+| `HermesAdapter`（`hermes -z` + 读 `state.db.messages`） | 本地版默认 | **V0.2** |
+| `DirectApiAdapter`（deepseek/openai + 平台自建 tool loop） | 云端版必需 / 只有 key 的用户 | V0.3 |
+| `OpencodeAdapter` / `CodexAdapter`（可选） | 有对应 CLI 的用户 | V0.3+ |
+
+不做无 AI 降级档（D25=B）。
+
+### 10.6 daemon 双通道（D21）：HTTP + MCP
+
+```
+浏览器 ──HTTP──▶ daemon ──启动──▶ hermes
+                    ▲                 │
+                    └─────MCP────────┘  hermes 原生调 daemon 工具
+```
+已核实：`hermes --help` 有 `mcp` 子命令；本机 `config.yaml:118` 已有 `mcp_servers: http://127.0.0.1:8090/mcp` → hermes 是 MCP client 且支持 HTTP 形态。两通道共用同一套能力集与守卫（权限/审计集中）。
+
+### 10.7 交付形态（D22=A / D23=C）
+
+| 用户类型 | 交付 | 用户动作 |
+|---|---|---|
+| 有 Node 的开发者 | `npx gamemagic` | 一条命令 |
+| 普通用户 | **单文件 `gamemagic.exe`（Node SEA，~45–60MB）** | 双击 → 起服务 + 开浏览器 |
+| 不想装任何东西 | **云端版** | 注册即用（付费） |
+
+**不用 Electron**：它自带 Chromium（150–250MB），而本产品界面在**用户浏览器**里；类比 Jupyter/Ollama。只有需要独立窗口/托盘/自动更新时才加 Electron **壳**（壳只加载 `127.0.0.1:43100`，逻辑不进壳），V0.2 不做。
+**诚实边界**：「零安装」与「用用户本地 hermes」技术上互斥——前者只能走云端版。
+
+### 10.8 沉淀形态（D27）：跨 agent 可移植
+
+| 沉淀 | 本质 | 跨 agent |
+|---|---|---|
+| `AGENTS.md`、`rules/*.md`、`*.feature` | 纯文档（hermes/opencode/codex 公共约定） | ✅ |
+| `scripts/*.mjs`（门禁） | 纯脚本 | ✅ |
+| `.hermes.md`、skill 自动触发、工具名（`patch` vs `apply_patch`） | **agent 私有** | ❌ 会走样 |
+
+消除偏差三条：① 规则写「要达成什么」不写「调哪个工具」② **能写成脚本的判定就写成脚本** ③ 沉淀放项目内普通文件，不放 agent 私有目录。
+
+## 11. 自检（④⑥⑨ 是否全落）
 
 ### 10.1 ④ 产出物
 - [x] `solution.md`（本文件）
