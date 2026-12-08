@@ -1,0 +1,875 @@
+# GameMagic V0.2 架构重构方案
+
+> 仓：`D:\Github\GameMagic`（独立开源仓，monorepo）
+> 变更目录：`笔记/项目文档/changes/2026-12-08-v02-arch/`
+> 性质：**纯方案轮**。本文只描述目标架构、契约、迁移与验收，不含任何业务实现代码。
+> 继承事实：凡标「见继承上下文 #N」的，直接沿用 `.opencode-brief-v02-plan.md` ① 表中已核实到 `file:line` 的结论，**本轮不重查**。
+
+---
+
+## 1. 结论摘要
+
+一句话：**把「流程逻辑」全部搬进浏览器里的前端模组，把 daemon 压缩成一组带白名单的本地原语，用一份独立协议包 `gm-protocol` 作为唯一契约，AI 编辑走「副本 → patch → 用户应用」的最小闭环。**
+
+| 维度 | V0.1 现状 | V0.2 目标 |
+|---|---|---|
+| 平台运行位置 | daemon 里用 `require()` 跑 CommonJS 流程模组（`packages/gm-daemon/src/core.ts:198-216`） | daemon 不再加载流程；**浏览器宿主动态 `import()` 前端 TS bundle** 跑流程 |
+| 模组形态 | `platform-modules/*/index.js`（CommonJS JS，见继承上下文 #14） | `src/index.ts` + webpack → `dist/static/js/main.js`（对齐 GTS-Play，见继承上下文 #1/#2） |
+| 系统调用 | 散落在 daemon/模组里 | 统一收敛到 daemon 原语：`fs.* / proc.* / state.* / work.* / hermes.* / auth.tcb.* / sys.*`（D2） |
+| 契约 | 类型散在 `gm-shared`，流程靠 `module.json.params.action` | 新增 `gm-protocol`（类型 + 常量 + stage 词表），对齐 `unit-protocol`（见继承上下文 #2/#3） |
+| AI 编辑 | 无 | `hermes -z` 在 `.gamemagic/work/<run-id>/` 副本里跑，按 `sessions.cwd` 取会话，`messages` 取思考，diff 成 patch，用户点「应用」才写真项目（D3/D4） |
+| 思考展示 | 无 | 平台 stage 词表归一化（分析→规划→编辑→校验→完成）+ 原文可折叠（D5） |
+| 撤销 | 只有 `undo`，`pop()` 不可逆（见继承上下文 #15） | `{checkpoints[], cursor}` 游标模型，`undo→redo→undo` 可往返 |
+| 部署 | 依赖手工 `tcb login`，失败即报错 | 读 `~/.teo-credentials.json` 自动 `tcb login -k`（D8 需求） |
+| 测试 | 7 jest + 1 feature + 0 E2E（见继承上下文 #16） | L1 单测 + L2 feature/steps + UI snapshot + 1 条 Playwright 真浏览器链路 |
+
+**为什么这样改（对应需求原话）**
+
+- 需求 1「只有系统调用落到本地？平台不是跑在浏览器？」→ 平台逻辑在浏览器，**副作用全部经 RPC 落到本地 daemon**；daemon 无业务、只有原语，所以"落地的只有系统调用"成立（§3 Q1/Q11）。
+- 需求 2/8「都要 TS」「怎么都是 nodejs，平台在浏览器」→ 模组源码全 TS，产物由 webpack 打成浏览器 bundle（D1/D6），Node 仅保留 daemon 原语 + 模板服务端。
+- 需求 3「要用用户本地 hermes」+ 需求 4「思考展示、平台角度归一化」→ Q4/Q5。
+- 需求 5「没有重做吗」→ Q7。
+- 需求 6「部署失败」→ Q8。
+- 需求 7「UI 也要 BDD/快照」+ 需求 9「feat 流程」→ Q10 与全部 `.feature`。
+
+**三大风险（先看）**
+
+1. **hermes 无法被文件沙箱约束**：`-z` 模式 approvals 自动绕过、`--safe-mode` 不限制写盘（见继承上下文 #7/#8），副本机制只保护"真项目不被直接改"，挡不住 hermes 写副本之外的绝对路径 → §9 明确声明 + Q11。
+2. **`tcb login -k` 会把密钥放进命令行**（见继承上下文 #12），存在进程表/日志泄露面 → Q8 给出脱敏与缓存策略，并列入待拍板。
+3. **一次性切换**：REST → RPC、CJS → ESM bundle、模板 `.cjs` → `.ts` 是破坏性改动，必须分步 + 每步可回退（§5、Q12）。
+
+---
+
+## 2. 目标架构
+
+### 2.1 分层图
+
+```
+┌─────────────────────────────────────────────── 浏览器（唯一平台运行时）──────────────────────────────────────────────┐
+│                                                                                                                        │
+│  gm-ui（React/Vite 外壳）                    gm-mod-host（模组宿主）                                                     │
+│   ├ 项目列表 / 运行预览 iframe               ├ GET /api/mods 拉 manifest                                                │
+│   ├ AI 编辑面板（stage + 原文折叠）           ├ 校验 protocolRange / permissions                                          │
+│   ├ 撤销 / 重做按钮                           ├ 动态 import("/mods/<id>/main.js")（ESM bundle）                          │
+│   └ 错误横幅 / hint                          └ 构造 ModContext { project, rpc, events, ui, log }                         │
+│                          │                                   │                                                          │
+│                          └───────────────┬───────────────────┘                                                          │
+│                                          ▼                                                                              │
+│              platform-modules/*（TS 源码 → webpack ESM bundle，浏览器执行）                                              │
+│              ├ flow-new-game   ─ 建目录/拷模板/替换需求/快照/写 meta（调 fs.* / state.*）                                 │
+│              ├ flow-run-game   ─ proc.spawn node server.js + 就绪探测（调 proc.*）                                       │
+│              ├ flow-deploy     ─ auth.tcb.ensure + proc.exec tcb hosting deploy（调 auth.* / proc.*）                     │
+│              └ flow-ai-edit    ─ work.create → proc.exec hermes -z → hermes.run → work.diff/apply/discard                  │
+│                                          │                                                                              │
+│                        RPC：HTTP POST /api/rpc  +  SSE GET /api/stream                                                   │
+│                                          ▼                                                                              │
+└──────────────────────────────────────────────────────────────────────────────────────────────────────────────────────┘
+                                            │
+┌────────────────────────────────────────── 本地 daemon（Node，只做原语）───────────────────────────────────────────────┐
+│  rpc-router（方法白名单 + Origin/Token 校验 + 权限网关 + 请求体上限）                                                    │
+│   ├ fs.*        ── 项目根/模板根/工作根内的读写（PathRef + path.relative 校验）                                          │
+│   ├ proc.*      ── spawn/exec/poll/kill/logs，cmd ∈ {node, tcb, hermes}，数组参数、禁 shell                              │
+│   ├ state.*     ── 委托 gm-kernel：events / checkpoints / task cursor(undo/redo)                                        │
+│   ├ work.*      ── 副本沙箱：create / diff / apply / discard（AI patch）                                                │
+│   ├ hermes.*    ── 读 ~/.hermes/state.db（sessions/messages），定位会话、取 reasoning                                     │
+│   ├ auth.tcb.*  ── 读 ~/.teo-credentials.json + tcb login -k + 登录态缓存                                               │
+│   └ sys.*       ── health / describe(方法集) / 版本                                                                     │
+│                                                                                                                        │
+│  gm-kernel（纯 TS 库，无业务词）：appendEvent / readEvents / snapshot / restore / task-cursor                            │
+└──────────────────────────────────────────────────────────────────────────────────────────────────────────────────────┘
+                                            │
+                                            ▼
+   本地文件系统：projects/、templates/game-scaffold/、<project>/.gamemagic/、~/.hermes/state.db、~/.teo-credentials.json
+```
+
+### 2.2 每层职责
+
+| 层 | 职责 | 明确不做 |
+|---|---|---|
+| `gm-ui` 外壳 | 项目列表、运行预览、AI 面板、撤销/重做、错误提示 | 不碰 FS、不直接跑进程 |
+| `gm-mod-host` | 拉 manifest、协议校验、`import()` bundle、能力网关、构造 `ModContext`、SSE 分发 | 不含任何流程知识 |
+| `platform-modules/*` | 具体流程编排（建/跑/部署/AI 改），只通过 `ctx.rpc` 调原语 | 不直接 `require fs/child_process`（浏览器也没有） |
+| `gm-protocol` | 唯一契约：类型、常量、错误码、事件、manifest、stage 词表、纯函数 `normalizeTrace` | 无 Node/浏览器副作用 |
+| daemon `rpc-router` | 方法白名单、鉴权、限流、参数校验、错误映射 | 不含 `new-game / deploy / flow` 等业务词 |
+| daemon 原语 | 唯一的系统调用出口（FS/进程/DB/凭据） | 不做业务编排、不读 stdout 猜结果 |
+| `gm-kernel` | 事件流、checkpoint、任务游标（undo/redo） | 不含业务词、不 import 模组 |
+
+### 2.3 关键数据流
+
+**A. 新建项目（浏览器编排，daemon 落盘）**
+
+```
+flow-new-game.create(input)
+  → rpc.fs.mkdir({root:'project', path:'.'})
+  → rpc.fs.copy({from:{root:'template'}, to:{root:'project'}})
+  → rpc.state.snapshot({projectId,label:'scaffold'})
+  → rpc.fs.write/替换模板占位符 {{REQUIREMENT}}（HTML/MD 转义）
+  → rpc.fs.mkdir(.gamemagic/{events,checkpoints,notes}) + write config.json
+  → rpc.state.task.put(...)  → rpc.state.events.append(project.created)
+  → SSE 广播 → UI 刷列表
+```
+
+**B. AI 编辑（副本 → patch → 应用）**
+
+```
+flow-ai-edit.run(projectId, prompt)
+  → work.create   : 复制真项目（排除 .gamemagic/node_modules/dist）→ <project>/.gamemagic/work/<runId>/
+  → proc.exec     : node(hermes 入口) -z <prompt> --in <workDir> --safe-mode   （数组参数、无 shell、超时）
+  → hermes.run    : 按 cwd=<workDir> 定位 sessions 行 → 读 messages（reasoning/tool_calls/content）
+  → normalizeTrace: 在 gm-protocol 里把 messages 归一化成 stage 段 + 原文块
+  → work.diff     : 副本 vs 真项目 → 文件级 diff（unified 仅展示）
+  → UI            : 显示 分析→规划→编辑→校验→完成（原文可折叠）+ patch 列表
+  → work.apply    : 先 snapshot('pre-ai-apply')，再按文件整替写回；失败 state.restore 回滚
+  → flow-run-game : 运行，看到效果
+  → work.discard  : 清理副本
+```
+
+**C. 撤销/重做**
+
+```
+undo: cursor>0 ? restore(checkpoints[cursor-1].seq); cursor--; index=checkpoints[cursor].step
+redo: cursor<checkpoints.length-1 ? cursor++; restore(checkpoints[cursor].seq); index=checkpoints[cursor].step
+new op after undo: checkpoints = checkpoints.slice(0, cursor+1); push(new); cursor=last  （截断 redo 栈）
+```
+
+---
+
+## 3. Q1–Q12 逐条作答
+
+> 每条固定五段：**结论 / 实现形态 / 契约 / 判据 / 风险**。
+
+### Q1 浏览器 / daemon 的 RPC 契约
+
+**结论**
+- 传输：**请求-响应用 `POST /api/rpc`（JSON）**，**服务端推送用 `GET /api/stream`（SSE）**；不引入 WebSocket。复用 V0.1 已验证的 SSE 广播形态（`packages/gm-daemon/src/server.ts:170-173`、`core.ts:175-178`）。
+- 方法集：7 个命名空间、全部是原语（见 §4.1）。
+- 鉴权：**绑定 `127.0.0.1` + `Origin` 白名单（同源或 `DEV_ORIGIN`，见 `packages/gm-daemon/src/config.ts:4-5`）+ 非 GET 强制 `Content-Type: application/json`**；再加**每进程一次性 RPC Token**（daemon 启动生成，注入同源页面，`X-GM-Token` 校验）作为纵深防御。Token 不写盘、不出现在 URL。
+
+**实现形态**
+- 单入口 `handleRpc`：解析 `{v,id,method,params,modId}` → 方法白名单查表 → 权限网关（`modId` 声明的 permissions）→ 参数 zod 校验 → 调原语 → 统一成功/错误包。
+- SSE 单通道按 `kind` 分流：`event`（项目事件，沿用 `{projectId,event}`）、`proc`（进程输出块）、`ai`（stage/进度）；断线由客户端降级到 `proc.poll` / `state.events.list` 轮询。
+- CORS 仅对白名单 Origin 回 `Access-Control-Allow-Origin`，预检只放行 `POST,GET,OPTIONS` 与 `Content-Type,X-GM-Token`。
+
+**契约（摘要，完整见 §4.1）**
+
+```
+POST /api/rpc
+  req : { v:1, id:string, modId:string, method:string, params:object }
+  ok  : { v:1, id, ok:true, result:any }
+  err : { v:1, id, ok:false, error:{ code:ErrorCode, message:string, details?:any } }
+GET /api/stream (SSE)
+  data: { kind:'event', projectId, event } | { kind:'proc', jobId, seq, stream, text, ts } | { kind:'ai', runId, stage, ... }
+```
+
+错误码：`E_BAD_REQUEST(400)`、`E_UNAUTHORIZED(401)`、`E_FORBIDDEN(403)`、`E_NOT_FOUND(404)`、`E_METHOD_NOT_FOUND(404)`、`E_CONFLICT(409)`、`E_PAYLOAD_TOO_LARGE(413)`、`E_TIMEOUT(408)`、`E_FS_ESCAPE(403)`、`E_SPAWN_DENIED(403)`、`E_HERMES_UNAVAILABLE(503)`、`E_AUTH_REQUIRED(401)`、`E_INTERNAL(500)`。
+
+**判据**
+- `POST /api/rpc` 带非法 Origin → 403 `E_FORBIDDEN`；带其它源 → 403；缺/错 Token → 401 `E_UNAUTHORIZED`。
+- `sys.describe` 返回的方法集与 §4.1 表逐项相等（快照断言）。
+- 请求体 >1 MiB → 413（沿用 `server.ts:59-63` 上限思路）。
+
+**风险**
+- 浏览器端无法真正隐藏 Token（同源脚本可读）→ 仅防外部站点/CSRF，不防本机恶意扩展；列入 §9。
+
+---
+
+### Q2 前端模组加载机制
+
+**结论**
+- 模组 = **ESM bundle**，构建产物固定 `dist/static/js/main.js`（对齐 GTS-Play `package.json:3`，见继承上下文 #1）。
+- 宿主（`gm-mod-host`）从 `GET /api/mods` 拿 manifest，校验 `protocolRange` 与 `permissions`，再 `await import(/* @vite-ignore */ entryUrl)`，调用导出的 `activate(ctx)`。
+- 模组通过 `ModContext` 拿到**项目上下文 + 类型化 RPC 客户端 + 事件订阅 + UI 挂载点**；**不直接访问 Node API**。
+
+**manifest 字段**（完整 schema 见 §4.3）
+```json
+{
+  "id": "flow-new-game",
+  "kind": "platform-flow",
+  "layer": "platform",
+  "version": "0.2.0",
+  "protocol": "gm-protocol",
+  "protocolRange": "^0.2.0",
+  "format": "esm",
+  "entry": "./dist/static/js/main.js",
+  "exports": ["activate", "deactivate"],
+  "permissions": ["fs.*", "state.*"],
+  "params": { "action": "create", "label": "新建项目" },
+  "ui": { "action": true, "panel": null }
+}
+```
+
+**产物路径与服务**
+- 源 `platform-modules/<id>/src/index.ts` → webpack → `platform-modules/<id>/dist/static/js/main.js`（可附带 `.css`）。
+- daemon 静态路由 `GET /mods/<id>/<path>` 从该模组 `dist/` 读取，走同一套 `path.relative` 越界校验（复用 `server.ts:78-98` 思路）。
+
+**宿主加载（形态，非实现）**
+```
+mods = await fetch('/api/mods').then(r=>r.json())
+for m of mods:
+  assert semverSatisfies(HOST_PROTOCOL, m.protocolRange)
+  assert m.permissions ⊆ HOST_GRANTABLE
+  const mod = await import(new URL(m.entryUrl, location.origin))
+  const ctx = makeModContext(m, { project, rpc: createRpc(m.id), events, ui, log })
+  mod.activate(ctx)
+```
+
+**`ModContext` 契约**
+```ts
+interface ModContext {
+  modId: string;
+  protocolVersion: string;
+  project: { id: string; name: string; requirement?: string };
+  rpc: GmRpcClient;                                  // 按 permissions 裁剪
+  events: { list(): Promise<GmEvent[]>; subscribe(h: (e: GmEvent) => void): () => void };
+  ui: { mount(el: HTMLElement): void; toast(msg: string, level?: "info"|"warn"|"error"): void };
+  log(level: "debug"|"info"|"warn"|"error", msg: string, data?: unknown): void;
+}
+```
+
+**判据**
+- Playwright：加载页面后 `window.__GM_MOD_HOST__.loaded` 含 4 个模组 id；Network 有对 `/mods/<id>/dist/static/js/main.js` 的 200 响应，且 `window.__GM_MOD_HOST__.activated` 含对应 id。
+- 篡改 manifest `protocolRange` 为不兼容 → 宿主拒绝并列出原因，其它模组仍加载。
+- 缺少 `dist/static/js/main.js` → 该模组状态 `error`，不阻塞其它模组。
+
+**风险**
+- bundle 在浏览器执行、权限网关在客户端，恶意模组可直接调任意 RPC 方法 → 服务端的**方法白名单**仍兜底，但细粒度能力隔离需 per-mod token（§8 D10）。
+
+---
+
+### Q3 `gm-protocol` 包内容
+
+**结论**
+- 新建 `packages/gm-protocol`，**零运行时依赖**（仅类型与冻结常量），定位等同 `unit-protocol`（见继承上下文 #2/#3）。
+- 它是 **wire contract** 的唯一来源：RPC 方法名/参数/返回、错误码、事件类型、manifest schema、`PathRef`、`TaskState/Checkpoint`、AI stage 词表与纯函数 `normalizeTrace`。
+- 依赖方向：`gm-protocol` 被 `gm-kernel`、`gm-daemon`、`gm-ui`、`platform-modules/*` 依赖；**它不依赖任何人**。`gm-shared` 合并进 `gm-protocol`（见 §8 D16、Q12）。
+
+**契约（清单）**
+- 常量：`GM_PROTOCOL_VERSION`、`RPC`（方法名冻结表）、`ERROR_CODES`、`STAGES`、`PATH_ROOTS`、`META_DIR`、`DEFAULT_HERMES_TIMEOUT_MS`。
+- 类型：`RpcRequest/RpcResponse/RpcError`、各方法 `Params/Result`、`GmEvent/GmEventType/RunResult/ShipResult/Health`、`ProjectSummary`、`ModuleManifest/ModDescriptor`、`PathRef`、`TaskState/Checkpoint/TaskCursor`、`RawMessage/AiTrace/StageSegment`、`TcbAuthStatus/DiffFile`。
+- 纯函数：`normalizeTrace(messages) -> AiTrace`、`satisfiesRange`、`isStage`（**无 fs/无 DOM**，可单测）。
+
+**谁依赖谁**
+```
+gm-protocol（0 依赖）
+   ├─ gm-kernel        （事件/游标类型）
+   ├─ gm-daemon        （RPC 方法名、schema、错误码）
+   ├─ gm-ui            （RPC 客户端类型、manifest、AiTrace）
+   └─ platform-modules （ModContext、RpcClient、stage）
+gm-shared → 删除或薄 re-export 一版（D16）
+```
+
+**判据**
+- `yarn typecheck` 含 `gm-protocol`；`packages/gm-protocol/src` 不含 `node:` / `document`（grep 为空）。
+- `normalizeTrace` 单测覆盖 5 类 messages 映射（Q5）。
+
+**风险**
+- 协议演进需版本化：`GM_PROTOCOL_VERSION` 与 manifest `protocolRange` 双重校验，避免旧 bundle 调新 daemon。
+
+---
+
+### Q4 hermes 接入完整链路
+
+**结论**
+- 用 `hermes -z <prompt> --in <workDir> --safe-mode` 非交互执行（见继承上下文 #6/#8），**不解析 stdout**。
+- 跑完按 **`sessions.cwd = <workDir>`** 定位会话（见继承上下文 #9），再读 `messages` 取结构化思考（见继承上下文 #10）。
+- 副本位于 `<project>/.gamemagic/work/<runId>/`（D4）；复制时排除 `.gamemagic` 自身以防递归。
+- 并发用 `runId` 隔离副本目录，`cwd` 天然区分会话；超时/取消用 `proc.kill` 树杀（复用 `core.ts:61-74` 的 `taskkill /T /F` 思路）。
+
+**实现形态**
+1. `work.create`：`runId = <ISO时间戳>-<短随机>`；复制真项目（排除 `node_modules/dist/.gamemagic`）到 `work/<runId>`；返回 `{runId, baseDir}`。
+2. **基线快照**：调用前记录 `sessions` 的已知最大 `started_at` 与已存在 id 集合（`hermes.baseline`）。
+3. `proc.exec`：`cmd='node'`, `args=[hermesEntry,'-z',prompt,'--in',workDir,'--safe-mode']`，`shell:false`，`timeoutMs=600000`（可配），`cwd=workDir`。hermes 入口定位方式与 `tcb` 一致（`GM_HERMES_ENTRY` → PATH shim 解析 → `hermes` 命令）。
+4. `hermes.locate`：轮询查询
+   ```sql
+   SELECT id, cwd, started_at, model, title, message_count
+   FROM sessions
+   WHERE cwd = ? AND started_at >= ? AND id NOT IN (<baseline ids>)
+   ORDER BY started_at DESC LIMIT 2
+   ```
+   接受 `cwd` 的原始/规范化两种形态（Windows 盘符大小写、`\`/`/`、去尾斜杠）。若匹配 0 → 退避重试 5×200ms（进程退出后 DB 落库有延迟）→ 仍 0 则 `E_HERMES_SESSION_NOT_FOUND`；若 >1（同 cwd 并发）→ 取 `started_at` 最晚且 `id` 不在基线的一条，并记录 `ambiguous:true`。
+5. `hermes.messages`：按 `session_id` 升序读 `messages`，取 `role/content/reasoning/reasoning_content/reasoning_details/tool_calls/tool_name/display_kind/timestamp`。
+6. 返回 `{runId, sessionId, exitCode, messages, timedOut}`；归一化在 `gm-protocol.normalizeTrace` 完成，**不在 daemon 解析 stdout**。
+7. 结束：成功/失败都保留副本供审阅，`work.discard` 或 TTL 清理（默认 24h）。
+
+**契约**
+- `hermes.run { projectId, prompt, timeoutMs? } -> { runId, sessionId?, exitCode, timedOut, messages: RawMessage[], classification }`
+- 失败分类枚举：`hermes_missing | timeout | nonzero_exit | no_session | empty_messages | no_changes | apply_conflict | path_escape`。
+- 超时：`proc.kill` 后返回 `classification:'timeout'`，事件 `ai.run.failed { reason:'timeout' }`。
+
+**判据**
+- 真跑后 `state.db.sessions` 新增一行 `cwd = <workDir>`；`messages` 中至少一条 `reasoning`/`reasoning_content` 非空（见 §7-4）。
+- 并发两次（不同 runId/不同 workDir）→ 两行 session 各自匹配，不串会话。
+- 人为把 `timeoutMs` 设 1ms → 进程被杀、`classification=timeout`、无残留子进程（`tasklist` 无 PID）。
+
+**风险**
+- Windows `cwd` 规范化不一致可能导致定位失败 → 双形态匹配 + 模糊回退；列入 §9。
+- `started_at` 精度/时区 → 用 `id NOT IN baseline` 作主判据、`started_at` 仅辅助。
+- **hermes 可能写副本之外**（见 Q11/§9），副本机制不构成安全边界。
+
+---
+
+### Q5 思考归一化
+
+**结论**
+- 平台 stage 词表固定 5 个（英文 key + 中文展示），把 hermes 的 `messages` 归一化成"平台角度"的阶段序列 + 可折叠原文。
+- 归一化是 `gm-protocol` 里的**纯函数** `normalizeTrace(messages)`，浏览器调用、可单测；daemon 只提供原始 messages。
+
+**stage 词表**
+| key | 中文 | 语义 |
+|---|---|---|
+| `analyze` | 分析 | 读取/检索/理解项目与需求 |
+| `plan` | 规划 | 形成方案、拆解步骤 |
+| `edit` | 编辑 | 写/改/删/移动文件 |
+| `verify` | 校验 | 运行、测试、构建、检查 |
+| `done` | 完成 | 汇总结果、结束 |
+
+**messages → stage 映射规则**
+
+| message 特征 | 映射 | 说明 |
+|---|---|---|
+| `role='user'` | 不作为 stage（记为 `input` 原文块） | 用户提示词 |
+| `reasoning` / `reasoning_content` 非空，且当前尚未发生任何 edit 工具 | `analyze` | 前期思考 |
+| 同上，但在已有 edit 之后 | `verify` | 改后复盘/自检 |
+| 有 `reasoning` 且出现"计划/步骤/将要"等规划性内容（由 tool 序列推断：首个 edit 前的纯思考段） | `plan` | 与 `analyze` 用"是否已读文件"区分：纯读后 → `plan` |
+| `tool_calls.name ∈ {read,list,glob,grep,search,ls,cat}` | `analyze` | 观察类工具 |
+| `tool_calls.name ∈ {write,edit,apply_patch,mkdir,rm,mv,cp}` | `edit` | 变更类工具 |
+| `tool_calls.name ∈ {run,exec,test,build,lint,check,tsc}` | `verify` | 校验类工具 |
+| 最后一条 `role='assistant'` 且 `content` 非空、位于最后一次 edit 之后 | `done` | 收尾总结 |
+| 无法识别 | `analyze`（并保留 `raw`，`confidence:'low'`） | 兜底不丢信息 |
+
+> 规则优先级：`tool_calls` > `reasoning` > `content`；`reasoning_details`（结构化）优先于 `reasoning` 字符串。
+> `plan` 的判定：若某段 reasoning 之前已有 read 工具、且其后紧跟 edit 工具、且此前无 edit → 归 `plan`；否则归 `analyze`。该判定在纯函数中实现，单测锁定。
+
+**聚合粒度**
+- **按连续同 stage 合并**为一段（`StageSegment`），不是每条 message 一段。
+- 每段记录 `messageIds`、`startTs/endTs`、`title`（取该段首条 reasoning 的首句或工具名）、`summary`（截断 140 字）、`raw[]`（原文块：`{role,kind,text,toolName?,ts}`）。
+- 空 reasoning 的工具 message 仍进入 `raw`，但不新增段。
+
+**原文折叠数据形态**
+```ts
+interface RawChunk { role: "user"|"assistant"|"tool"|"system"; kind: "reasoning"|"content"|"tool_call"|"tool_result"; text: string; toolName?: string; ts: string }
+interface StageSegment { stage: StageKey; title: string; summary: string; startTs: string; endTs: string; messageIds: string[]; raw: RawChunk[]; confidence: "high"|"low" }
+interface AiTrace { runId: string; sessionId: string; stages: StageSegment[]; input: RawChunk[]; truncated: boolean }
+```
+UI 用 `<details>` 渲染每段"原文"（默认收起）。
+
+**判据**
+- 单测：给定 5 组样例 messages，`normalizeTrace` 输出 stage 序列为 `analyze→plan→edit→verify→done`。
+- Playwright：AI 面板可见 5 个 stage 标签按序排列；点"原文"展开后能看到 `reasoning` 文本；默认收起。
+
+**风险**
+- hermes 工具名集合可能变化 → 映射表放 `gm-protocol` 常量，未知工具兜底 `analyze` 且标 `confidence:'low'`，不丢数据；列入 §9。
+
+---
+
+### Q6 patch 生成与应用
+
+**结论**
+- **展示用 unified diff，应用用"文件级整替"**：diff 仅用于人看，apply 以整文件覆盖/删除/新增为单位，避免 unified 补丁在 Windows 换行/上下文漂移下打不上的问题。
+- 所有路径来自 work 树枚举，**双向校验**：work 内 `path.relative` 不越界，目标在项目根内；拒绝符号链接越界。
+- 应用前先 `state.snapshot('pre-ai-apply')`，任一步失败 `state.restore` 回滚并落 `ai.patch.failed`。
+- 与事件流：`ai.patch.ready`（diff 可看）、`ai.patch.applied`（含文件清单 + checkpointSeq）、`ai.patch.failed`、`ai.patch.discarded`。
+
+**实现形态**
+- `work.diff`：遍历 work 树与真项目（均排除 `.gamemagic`、`node_modules`、`dist`），按 `path` 比对：
+  - 仅 work 有 → `status:'added'`
+  - 仅真项目有 → `status:'deleted'`
+  - 都有但内容不同 → `status:'modified'`，生成 unified 文本（仅展示）
+  - 二进制（含 NUL 字节/非 UTF-8）→ `binary:true`，不生成 diff，apply 时按字节复制
+  - 返回 `{ files: DiffFile[], stats:{added,modified,deleted} }`
+- `work.apply`：
+  1. 校验 `paths` 全部 ⊆ diff 文件集，且每个 `path` 通过 `assertWithin(projectRoot, path)`（拒绝 `..`、绝对路径、盘符、UNC、符号链接）。
+  2. `state.snapshot('pre-ai-apply')` 记 `checkpointSeq`。
+  3. 逐文件：写到同目录临时文件 `.tmp-<rand>` → `rename` 原子替换；删除类先移入备份目录。
+  4. 全成功 → `ai.patch.applied`；任一失败 → `state.restore(checkpointSeq)` + `ai.patch.failed`，返回 `E_CONFLICT`/`E_INTERNAL`。
+- `work.discard`：删 `work/<runId>`，落 `ai.patch.discarded`。
+
+**契约**
+```ts
+interface DiffFile { path: string; status: "added"|"modified"|"deleted"; additions: number; deletions: number; unified: string; binary: boolean; sizeOld: number; sizeNew: number }
+work.diff   { projectId, runId } -> { files: DiffFile[], stats }
+work.apply  { projectId, runId, paths?: string[], mode?: "whole-file" } -> { applied: DiffFile[], checkpointSeq: number }
+work.discard{ projectId, runId } -> { ok: true }
+```
+
+**判据**
+- 构造 work 里含 `../../evil.txt` → `work.diff` 拒绝（`E_FS_ESCAPE`），不进入 apply。
+- apply 后 `git status`/文件哈希等于 work 对应文件；运行项目看到效果（§7-6）。
+- 人为让 apply 中途抛错 → `state.restore` 后文件哈希回到 apply 前，事件有 `ai.patch.failed`。
+
+**风险**
+- 文件级整替会丢失"用户在 apply 前的并发手改" → 用 `pre-ai-apply` snapshot + 冲突检测（真项目文件哈希 ≠ diff 生成时基线 → `apply_conflict`）。
+- 二进制大文件复制成本 → 设单文件大小上限（如 5 MiB），超限拒绝并提示。
+
+---
+
+### Q7 redo 模型
+
+**结论**
+- `TaskState` 改为游标模型：`{ steps: string[]; index: number; checkpoints: Checkpoint[]; cursor: number }`。
+- `checkpoints` 是**按时间追加的全量历史**（undo 不再 `pop`，见继承上下文 #15），`cursor` 指向"当前磁盘状态对应的 checkpoint"。
+- `undo` 回退到 `cursor-1`；`redo` 前进到 `cursor+1`；undo 后再产生新操作 → **截断 `cursor+1..end`** 并删对应快照目录。
+
+**语义**
+- `checkpoints[k] = { seq, step, label }`，`seq` 是磁盘快照序号。
+- 初始：新建项目时先 `snapshot('scaffold')` 作为 `checkpoints[0]`，`cursor=0`，`index=checkpoints[0].step`。
+- `advance`：完成一步后 `snapshot(label)` → push → `cursor=last` → `index=step`。
+- `undo`：`cursor>0` → `restore(checkpoints[cursor-1].seq)` → `cursor--` → `index=checkpoints[cursor].step` → 事件 `task.undo {fromStep,toStep}`。
+- `redo`：`cursor < checkpoints.length-1` → `cursor++` → `restore(checkpoints[cursor].seq)` → `index=checkpoints[cursor].step` → 事件 `task.redo`。
+- 截断：undo 后 `snapshot` 新操作时，`checkpoints = checkpoints.slice(0, cursor+1)`，并删除被截断 seq 的快照目录（避免孤儿）；再 push 新快照，`cursor=last`。
+- `index` 与 `cursor` 不变式：**`index === checkpoints[cursor]?.step ?? 0`**；`index` 仅作展示/兼容，真相在 `cursor`。
+- 撤销到 `cursor=0` 且 `checkpoints[0]` 为 scaffold → 是否 revoke 由模块决定；约定：撤销到 `cursor=0` 触发 `project.revoked`（保持 V0.1 行为，见 `core.ts:315-325`），但 **redo 仍可恢复**（checkpoints 未被清空），revoked 标记随 restore 的 config 一起回滚。
+
+**契约**
+```ts
+interface TaskState { steps: string[]; index: number; checkpoints: Checkpoint[]; cursor: number }
+interface Checkpoint { seq: number; step: number; label: string }
+state.undo { projectId } -> { task: TaskState; restoredSeq: number; undoneStep: number }
+state.redo { projectId } -> { task: TaskState; restoredSeq: number; redoneStep: number }
+```
+
+**判据**
+- `undo → redo → undo` 后文件哈希与事件序列与预期一致（§7-7、`undo-redo.feature`）。
+- 连续 undo 到底后 redo 能逐步恢复。
+- undo 一次后做新操作 → `checkpoints.length` 截断、`redo` 报 `nothing to redo`。
+- 重启 daemon 后 `task.json` 的 `cursor` 保留，redo 仍可用（游标持久化）。
+
+**风险**
+- checkpoint 全量目录复制成本随历史增长 → 保留"排除 node_modules/dist"（`checkpoints.ts:16-26`）并设历史上限（如 50，超出最旧归档）；列入 D 决策。
+
+---
+
+### Q8 部署凭据
+
+**结论**
+- 部署前先 `auth.tcb.ensure`：**先探测登录态，未登录才读凭据自动登录**，登录成功后缓存。
+- 凭据读取顺序：`GM_TCB_API_KEY_ID`/`GM_TCB_API_KEY` 环境变量 → `~/.teo-credentials.json`（`secretId`/`secretKey`）（见继承上下文 #13）。
+- 调用 `tcb login -k --apiKeyId <id> --apiKey <key>`（见继承上下文 #12），用 `node <tcb入口>` 直跑、`shell:false`、数组参数（沿用 `flow-deploy/index.js:131-137` 思路）。
+- **密钥脱敏**：事件/日志/SSE/错误信息一律不落密钥；命令行不可避免（tcb 只认 `-k`），用 `windowsHide` + 日志 redact + 进程结束即清。
+
+**实现形态**
+1. `auth.tcb.status`：探测 `node <tcb> env list`（或等价只读命令）退出码 + stderr 是否含 `No valid identity` → `{loggedIn}`。
+2. `auth.tcb.ensure`：
+   - 若 `status.loggedIn` 且缓存未过期（默认 30 min）→ 返回 `{ok:true, method:'existing'}`，**不登录**。
+   - 否则按顺序取凭据：env → `~/.teo-credentials.json`；校验 `secretId` 长度 36、`secretKey` 长度 32（见继承上下文 #13），不匹配给结构化 hint。
+   - 执行 `tcb login -k`，**日志 redact**：`args` 里 `--apiKeyId/--apiKey` 值替换为 `***`。
+   - 再探测 `status`；成功缓存 `{ok,at}`，返回 `method:'apikey'`。
+   - 无凭据/登录失败 → `{ok:false, method:'none', hint}`，不抛裸密钥。
+3. 模块随后 `proc.exec node <tcb> hosting deploy . /games/<id>/ -e <envId>`（参数数组）。
+
+**契约**
+```ts
+auth.tcb.status { } -> { loggedIn: boolean; detail?: string }
+auth.tcb.ensure { force?: boolean } -> { ok: boolean; method: "existing"|"apikey"|"none"; hint?: string }
+```
+失败 hint 文案包含：查过的路径、可用环境变量名、长度校验结果（不打印值）、"请确认 tcb 可用"。
+
+**判据**
+- 已有登录态 → `auth.tcb.ensure` 不触发 login（调用计数=0）。
+- 清空登录态 + 合法 `~/.teo-credentials.json` → 自动 login → 部署 `ok:true`（§7-8）。
+- 凭据缺失/长度错 → 返回 `ok:false` + 含路径的 hint，UI 红字，不崩、不泄露密钥。
+- 事件流里 grep `secretKey` 值 = 0。
+
+**风险**
+- `--apiKey` 进命令行 → 本机其它进程可读进程表；`windowsHide` 只隐藏窗口不隐藏 argv。缓解：优先复用已有登录、缩短窗口、脱敏日志；根治需"直接写 tcb 认证文件"（§8 D14，待验证格式）。
+- 凭据文件权限未校验 → 读取前检查是否 world-readable（Windows ACL 难，先告警）→ §9。
+
+---
+
+### Q9 构建链
+
+**结论**
+| 工具 | 管什么 | 现状 → 目标 |
+|---|---|---|
+| `tsrs` | **类型检查**（`--noEmit`），覆盖所有包 | 保留并加入 `gm-protocol`（`package.json:16`） |
+| `webpack` | **模组打包**：`src/index.ts` → `dist/static/js/main.js`（ESM） | 新增；对齐 GTS-Play（见继承上下文 #1） |
+| `tsx` | **daemon 直接跑 TS**（dev/start） | 保留 `node --import tsx ...`（`package.json:13`） |
+| `esbuild` | **模板 `server.ts` 编译** + UI 构建（若不用 Vite） | 新增 `build:templates`：`server.ts → server.js` |
+| `Vite` | UI 外壳 dev(5173)/build | 见 §8 D15（现状 `build.mjs` 与继承上下文 #18 表述有出入） |
+
+**产物与编译时机**
+- 模组：构建期 `yarn build:mods`（webpack 多入口）→ 产物 `dist/static/js/main.js`；**产物 JS 允许**（D6，浏览器只能跑 JS）。
+- 模板：`templates/game-scaffold/server.ts` 为**源码**；`yarn build:templates` 在构建期编译为 `server.js`；`flow-new-game` 拷模板时同时带 `server.ts`（源码）+ `server.js`（产物）；`flow-run-game` 执行 `node server.js`。**不在每次建项目时编译**（避免依赖项目内工具链）。
+- daemon：`tsx` 直接跑，无独立产物。
+
+**根 `package.json` scripts 变化**
+```jsonc
+{
+  "prestart": "yarn build:ui && yarn build:mods && yarn build:templates",
+  "start": "node --import tsx packages/gm-daemon/src/index.ts",
+  "build:ui": "yarn workspace gm-ui build",
+  "build:mods": "webpack --config webpack.mods.config.cjs",   // 多入口
+  "build:templates": "esbuild templates/game-scaffold/server.ts --platform=node --format=cjs --outfile=templates/game-scaffold/server.js",
+  "typecheck": "tsrs -p packages/gm-protocol/tsconfig.json --noEmit && ...（各包）",
+  "test": "jest --config jest.config.cjs --runInBand",
+  "test:e2e": "playwright test"
+}
+```
+- 删除 `verify:flow` / `verify:e2e`（被 Playwright 取代，见 Q12）。
+
+**判据**
+- `yarn build:mods` 后 4 个 `dist/static/js/main.js` 存在。
+- `yarn build:templates` 后 `templates/game-scaffold/server.js` 存在；`node templates/game-scaffold/server.js` 能起服务。
+- `yarn typecheck` 0 错误（含 `gm-protocol`）。
+
+**风险**
+- webpack 多入口配置复杂、与 Vite 共存 → 模组统一 webpack、UI 统一 Vite，避免交叉；见 D15。
+- `server.js` 产物若被 gitignore，未构建就建项目会缺文件 → `prestart` 强制构建 + 建项目时检测缺失给 hint。
+
+---
+
+### Q10 测试分层落地
+
+**结论**
+| 层 | 工具 | 覆盖 |
+|---|---|---|
+| L1 单测 | jest + ts-jest | `normalizeTrace`、游标 undo/redo、`assertWithin` 路径守卫、`proc` 白名单、manifest 校验、凭据加载/redact、diff 头解析 |
+| L2 feature+steps | **jest-cucumber**（已在 devDeps `package.json:27`） | 6 个 `.feature` 与 steps 一一对应，起真实 daemon（临时端口）+ 真实临时目录跑真链 |
+| UI 快照 | **`@testing-library/react` + jsdom**（`jest-environment-jsdom`） | `ui-states.feature` 对应状态的 `toMatchSnapshot()` |
+| E2E | **Playwright**（chromium） | 1 条主链路：加载模组→建项目→AI 改→应用→运行→看到效果 |
+
+**L2 如何跑真链**
+- `beforeAll`：用 `createApp()` 在 `127.0.0.1:0` 起临时 daemon，`GM_PROJECTS_DIR` 指向 `os.tmpdir()` 随机目录。
+- hermes 场景：默认用**测试桩 hermes**（写一个临时 `state.db` + 副本文件），标 `@live` 的场景仅在 `GM_HERMES_LIVE=1` 时真跑；两种都注册为 scenario，保证"场景数 == 测试数"（skip 但仍计数）。
+- 每个 `.feature` → 同名 `*.steps.test.ts`，用 `defineFeature(feature, test => ...)`。
+
+**UI snapshot 库**
+- `@testing-library/react` 渲染外壳/面板 → `expect(container.firstChild).toMatchSnapshot()`；jsdom 环境。
+- 快照目录 `packages/gm-ui/src/**/__snapshots__/`。
+
+**Playwright（Windows）启动**
+- `npx playwright install chromium` 一次性安装。
+- `playwright.config.ts` 用 `webServer: { command: "node --import tsx packages/gm-daemon/src/index.ts", url: "http://127.0.0.1:43100/api/health", reuseExistingServer: false }`；不经过 shell，避免 `.cmd` 问题。
+- `use: { baseURL, trace: "on-first-retry" }`；`PW_TEST_HTML_REPORT_OPEN=never`。
+
+**判据**
+- `grep -c "Scenario:" specs/*.feature` 与对应 `scenario(` 数相等（§7-9）。
+- `yarn test` 的 feature suites 全绿；UI `__snapshots__` 文件存在。
+- `yarn test:e2e` 至少 1 条 chromium 绿。
+
+**风险**
+- 真 hermes 环境依赖重、易 flaky → `@live` 门控 + 桩替代；CI 默认不跑 hermes 真链（D18）。
+- Windows 上 Playwright 需下载浏览器，离线环境失败 → 文档写明前置。
+
+---
+
+### Q11 安全边界
+
+**结论**
+- `fs.*` 越界：统一 `PathRef` + `assertWithin`（`path.resolve` + `path.relative`），拒绝绝对路径、`..`、盘符、UNC、`\\?\`、NUL；对符号链接取 `realpath` 后再校验，或直接拒绝 symlink。
+- `proc.*` 白名单：`cmd ∈ {node, tcb, hermes}`，仅取 basename、拒绝含路径分隔符；**参数必须 string 数组、`shell:false`**；cwd 必须是允许根；env 走白名单；强制超时与输出上限。
+- hermes 诚实声明：**`-z` 自动绕过 approvals、`--safe-mode` 不限制写盘**（继承上下文 #7/#8），副本机制**挡不住 hermes 写副本之外的绝对路径**；V0.2 只能做到"不直接污染真项目 + 只把 diff 写回"，**不是安全沙箱**。
+
+**实现形态**
+- `assertWithin(root, relPath)`：`relPath` 若为绝对路径/含 `..` 段/含 `:`（盘符）→ 抛 `E_FS_ESCAPE`；`resolved=path.resolve(root,rel)`；`relative(root,resolved)` 必须 `''` 或不以 `..` 开头且非绝对；`fs.realpathSync` 再判一次；Windows 下大小写归一比较。
+- PathRef 根白名单：`project`（读写）、`template`（只读）、`work`（读写，限定 `<project>/.gamemagic/work`）。各根独立校验。
+- `proc` 守卫：`ALLOWED_CMDS = new Set(['node','tcb','hermes'])`；`cmd.split(/[\\/]/).pop()` 必须在集合内且原串不含分隔符（禁 `C:\evil\node` 之类混淆）；args 逐项 `typeof === 'string'` 且长度上限；`cwd` 走 `assertWithin`；`spawn(cmd,args,{shell:false})`；`timeoutMs` 默认 120s / hermes 600s；stdout/stderr 截断。
+- Token + Origin + 方法白名单（Q1）。
+- apply 路径守卫复用 `assertWithin(projectRoot, path)`；拒绝 symlink 目标。
+
+**诚实声明（写入 README/§9）**
+- hermes 在副本里跑，但**没有 OS 级隔离**；它能写 `~`、`C:\` 等任意位置。V0.2 不承诺防住越权写盘。
+- **V0.2 缓解方向**：提示词强约束"只在当前目录修改"；只采纳 work 树内 diff；对 apply 做根内校验；未来用容器 / Windows Sandbox / 受限用户 / 文件 ACL 打开 `-z` 进程（D 决策）。
+
+**判据**
+- 越界 PoC（`../x`、`..\\x`、`C:\\x`、`\\\\server\\share`、symlink→外部）全部 `E_FS_ESCAPE`。
+- `proc.exec cmd='powershell'` → `E_SPAWN_DENIED`；`cmd='C:\\Windows\\System32\\cmd.exe'` → 拒绝；`args` 含 `& | ;` 因无 shell 不产生注入副作用。
+- daemon 源码无 `shell:true`（grep 为 0）。
+
+**风险**
+- 白名单内的 `node` 仍可执行任意 JS（如 `node -e`）→ 原语层面无法防；依赖"模组可信 + Token + 只在本机"。列入 §9。
+- `tcb`/`hermes` 自身网络/文件行为不受控。
+
+---
+
+### Q12 迁移策略
+
+**结论**
+- **删除**：`platform-modules/*/index.js`（CJS）与 `templates/game-scaffold/server.cjs`（源码转 TS）。
+- **重写**：`scripts/verify-flow.mjs` → Playwright；`scripts/verify-e2e.mjs` → Playwright；`scripts/verify-skeleton.mjs`、`verify-kernel-boundary.mjs` 保留但更新词表/路径。
+- **保留并改**：`create-errors.test.ts`、`security.test.ts`、`deploy-cli.test.ts`、`state.test.ts`、`checkpoint.test.ts`、`events.test.ts`（按新 RPC/游标调整）。
+- **一次性切换开关**：不长期双轨；迁移窗口内可用 `GM_ARCH=v01|v02` 让 daemon 选择旧 REST 路由表（仅过渡一版，V0.3 删除）。默认 `v02`。
+
+**改动清单与顺序（每步可回退点）**
+
+| 步 | 改动 | 回退点 |
+|---|---|---|
+| 1 | 新增 `gm-protocol`（类型/常量/stage/normalizeTrace） | 纯新增，删除即可 |
+| 2 | `gm-kernel` 改游标模型 + 事件类型扩展，补 `state.test.ts` | git revert 该提交，task.json 兼容读取 |
+| 3 | daemon 新增 RPC 路由与原语（fs/proc/state/work/hermes/auth/sys），旧 REST 保留在 `GM_ARCH=v01` | 切回 `GM_ARCH=v01` |
+| 4 | 4 个前端模组 `src/index.ts` + webpack 产物；旧 `index.js` 标记 deprecated | 旧 `index.js` 暂留一个提交周期 |
+| 5 | `gm-ui` 接入 mod-host + AI 面板 + 撤销/重做 | UI 功能开关 `GM_UI_HOST=0` 回旧面板 |
+| 6 | 删除旧 `index.js`/`server.cjs`，脚本改 Playwright，`GM_ARCH` 默认 v02 | git revert / 切 `GM_ARCH=v01` |
+| 7 | 删除 `GM_ARCH` 兼容与 `gm-shared`（下一版本） | 版本回滚 |
+
+**旧测试去留**
+
+| 测试 | 处置 |
+|---|---|
+| `create-project.feature` | 由 `module-loading` / `rpc-primitives` 覆盖，删除 |
+| `create-project.test.ts` / `create-errors.test.ts` | 改为经 RPC 建项目，保留断言意图 |
+| `security.test.ts` | 保留并扩：Origin/Token/路径/进程白名单 |
+| `deploy-cli.test.ts` | 改为 `auth.tcb.ensure` + 真执行 tcb 版本探测 |
+| `state.test.ts` | 重写为游标 undo/redo |
+| `checkpoint.test.ts` / `events.test.ts` | 基本保留 |
+| `scripts/verify-*.mjs` | flow/e2e 改 Playwright；skeleton/boundary 更新 |
+
+**判据**
+- `git ls-files "platform-modules/*/index.js"` 为空（迁移完成后）。
+- `GM_ARCH=v01` 能起旧 REST、`v02` 走 RPC（过渡期）。
+- `yarn test` 全绿；`yarn test:e2e` 1 绿。
+
+**风险**
+- 一次性切换窗口内新旧并存易混淆 → 用 `GM_ARCH` 明确 + 文档；避免同一 commit 同时改构建与逻辑。
+
+---
+
+## 4. 契约清单
+
+### 4.1 RPC 方法表
+
+> 所有方法都带 `modId`（权限网关用）。`PathRef`：`{ root:"project"|"template"|"work", projectId?:string, runId?:string, path:string }`。
+
+| 方法 | 参数 | 返回 | 主要错误 |
+|---|---|---|---|
+| `fs.stat` | `{ref:PathRef}` | `{kind:"file"|"dir",size,mtimeMs}` | `E_FS_ESCAPE`,`E_NOT_FOUND` |
+| `fs.list` | `{ref:PathRef}` | `{entries:{name,kind,size}[]}` | `E_FS_ESCAPE` |
+| `fs.read` | `{ref,encoding?,maxBytes?}` | `{content,encoding,truncated,size}` | `E_FS_ESCAPE`,`E_PAYLOAD_TOO_LARGE` |
+| `fs.write` | `{ref,content,encoding?,createDirs?}` | `{bytes}` | `E_FS_ESCAPE` |
+| `fs.mkdir` | `{ref,recursive?}` | `{ok:true}` | `E_FS_ESCAPE` |
+| `fs.rm` | `{ref,recursive?}` | `{ok:true}` | `E_FS_ESCAPE` |
+| `fs.copy` | `{from:PathRef,to:PathRef,overwrite?,exclude?}` | `{files:number}` | `E_FS_ESCAPE` |
+| `proc.exec` | `{cmd,args:string[],cwd:PathRef,env?,timeoutMs?,maxOutputBytes?}` | `{exitCode,signal,stdout,stderr,durationMs,timedOut}` | `E_SPAWN_DENIED`,`E_TIMEOUT` |
+| `proc.spawn` | `{cmd,args,cwd,env?}` | `{jobId,pid}` | `E_SPAWN_DENIED` |
+| `proc.poll` | `{jobId}` | `{status,exitCode?,pid,stdoutTail,stderrTail}` | `E_NOT_FOUND` |
+| `proc.kill` | `{jobId,tree?}` | `{ok:true}` | `E_NOT_FOUND` |
+| `proc.logs` | `{jobId,sinceSeq?}` | `{chunks:{seq,stream,text,ts}[]}` | `E_NOT_FOUND` |
+| `state.snapshot` | `{projectId,label,step?}` | `{seq,label,step}` | `E_FS_ESCAPE` |
+| `state.restore` | `{projectId,seq}` | `{ok:true,seq}` | `E_NOT_FOUND` |
+| `state.checkpoints` | `{projectId}` | `Checkpoint[]` | — |
+| `state.task.get` | `{projectId}` | `TaskState|null` | — |
+| `state.task.put` | `{projectId,task}` | `TaskState` | `E_BAD_REQUEST` |
+| `state.advance` | `{projectId}` | `TaskState` | `E_CONFLICT` |
+| `state.undo` | `{projectId}` | `{task,restoredSeq,undoneStep}` | `E_CONFLICT` |
+| `state.redo` | `{projectId}` | `{task,restoredSeq,redoneStep}` | `E_CONFLICT` |
+| `state.events.append` | `{projectId,type,payload,actor?}` | `GmEvent` | `E_BAD_REQUEST` |
+| `state.events.list` | `{projectId}` | `GmEvent[]` | — |
+| `work.create` | `{projectId,runId?}` | `{runId,baseDir,files}` | `E_FS_ESCAPE` |
+| `work.diff` | `{projectId,runId}` | `{files:DiffFile[],stats}` | `E_FS_ESCAPE`,`E_NOT_FOUND` |
+| `work.apply` | `{projectId,runId,paths?,mode?}` | `{applied:DiffFile[],checkpointSeq}` | `E_FS_ESCAPE`,`E_CONFLICT` |
+| `work.discard` | `{projectId,runId}` | `{ok:true}` | `E_NOT_FOUND` |
+| `work.list` | `{projectId}` | `{runId,createdAt,files}[]` | — |
+| `hermes.status` | `{}` | `{available,version}` | — |
+| `hermes.run` | `{projectId,prompt,timeoutMs?}` | `{runId,sessionId?,exitCode,timedOut,messages,classification}` | `E_HERMES_UNAVAILABLE`,`E_TIMEOUT` |
+| `hermes.sessions` | `{cwd,sinceTs?,excludeIds?}` | `SessionRow[]` | `E_HERMES_UNAVAILABLE` |
+| `hermes.messages` | `{sessionId,limit?}` | `RawMessage[]` | `E_HERMES_UNAVAILABLE` |
+| `auth.tcb.status` | `{}` | `{loggedIn,detail?}` | `E_HERMES_UNAVAILABLE` |
+| `auth.tcb.ensure` | `{force?}` | `{ok,method,hint?}` | `E_AUTH_REQUIRED` |
+| `sys.health` | `{}` | `{ok,versions:{node,daemon,protocol},hermes,tcb}` | — |
+| `sys.describe` | `{}` | `{protocolVersion,methods:string[]}` | — |
+
+**非 RPC 路由**
+
+| 路由 | 方法 | 用途 |
+|---|---|---|
+| `/api/rpc` | POST | RPC 入口 |
+| `/api/stream` | GET | SSE（event/proc/ai） |
+| `/api/mods` | GET | 模组 manifest 列表 + `entryUrl` |
+| `/api/health` | GET | 兼容健康检查 |
+| `/mods/<id>/*` | GET | 模组静态产物（`dist/`，越界校验） |
+| `*` | GET | UI 静态托管 |
+
+### 4.2 `gm-protocol` 类型（签名）
+
+```ts
+export const GM_PROTOCOL_VERSION = "0.2.0";
+export const META_DIR = ".gamemagic";
+export const STAGES = { analyze:"分析", plan:"规划", edit:"编辑", verify:"校验", done:"完成" } as const;
+export type StageKey = keyof typeof STAGES;
+
+export const RPC = { fs:{...}, proc:{...}, state:{...}, work:{...}, hermes:{...}, auth:{tcb:{...}}, sys:{...} } as const;
+export const ERROR_CODES = { E_BAD_REQUEST:400, E_UNAUTHORIZED:401, E_FORBIDDEN:403, E_NOT_FOUND:404, E_METHOD_NOT_FOUND:404, E_CONFLICT:409, E_PAYLOAD_TOO_LARGE:413, E_TIMEOUT:408, E_FS_ESCAPE:403, E_SPAWN_DENIED:403, E_HERMES_UNAVAILABLE:503, E_AUTH_REQUIRED:401, E_INTERNAL:500 } as const;
+
+export type PathRoot = "project" | "template" | "work";
+export interface PathRef { root: PathRoot; projectId?: string; runId?: string; path: string }
+
+export interface GmEvent { seq:number; v:1; ts:string; actor:string; type:GmEventType; payload:Record<string,unknown> }
+export type GmEventType =
+  | "task.started" | "task.done" | "task.undo" | "task.redo" | "step.done"
+  | "project.created" | "project.revoked"
+  | "run.started" | "run.stopped"
+  | "deploy.started" | "deploy.done" | "deploy.failed"
+  | "error.create" | "error.run" | "error.deploy" | "error.rpc"
+  | "ai.run.started" | "ai.run.finished" | "ai.run.failed"
+  | "ai.patch.ready" | "ai.patch.applied" | "ai.patch.failed" | "ai.patch.discarded";
+
+export interface ModuleManifest {
+  id:string; kind:string; layer:string; version:string;
+  protocol:string; protocolRange:string; format:"esm";
+  entry:string; exports:string[]; permissions:string[];
+  params?:Record<string,unknown>;
+  ui?:{ action?:boolean; panel?:string|null };
+}
+
+export interface TaskCheckpoint { seq:number; step:number; label:string }
+export interface TaskState { steps:string[]; index:number; checkpoints:TaskCheckpoint[]; cursor:number }
+
+export interface RawMessage { id:string; role:"user"|"assistant"|"tool"|"system"; content:string|null;
+  reasoning:string|null; reasoningContent:string|null; reasoningDetails:unknown;
+  toolCalls:unknown; toolName:string|null; displayKind:string|null; ts:string }
+export interface RawChunk { role:RawMessage["role"]; kind:"reasoning"|"content"|"tool_call"|"tool_result"; text:string; toolName?:string; ts:string }
+export interface StageSegment { stage:StageKey; title:string; summary:string; startTs:string; endTs:string; messageIds:string[]; raw:RawChunk[]; confidence:"high"|"low" }
+export interface AiTrace { runId:string; sessionId:string; stages:StageSegment[]; input:RawChunk[]; truncated:boolean }
+export function normalizeTrace(messages: RawMessage[]): AiTrace; // 纯函数
+
+export interface DiffFile { path:string; status:"added"|"modified"|"deleted"; additions:number; deletions:number; unified:string; binary:boolean; sizeOld:number; sizeNew:number }
+export interface RpcError { code:keyof typeof ERROR_CODES; message:string; details?:unknown }
+```
+
+### 4.3 manifest schema
+
+| 字段 | 类型 | 必填 | 说明 |
+|---|---|---|---|
+| `id` | string | 是 | 唯一，`^[a-z0-9-]+$` |
+| `kind` | string | 是 | `platform-flow` / `game-mod` / `platform-ui` |
+| `layer` | string | 是 | `platform` / `game` |
+| `version` | semver | 是 | 模组版本 |
+| `protocol` | string | 是 | 固定 `gm-protocol` |
+| `protocolRange` | semver range | 是 | 宿主校验兼容 |
+| `format` | `"esm"` | 是 | 仅 ESM |
+| `entry` | string | 是 | `./dist/static/js/main.js` |
+| `exports` | string[] | 是 | `["activate","deactivate"]` |
+| `permissions` | string[] | 是 | RPC 前缀，如 `["fs.*","state.*"]` |
+| `params` | object | 否 | 流程参数（`action`/`label`） |
+| `ui` | object | 否 | `{action?:boolean,panel?:string}` |
+
+### 4.4 事件类型全集
+
+- 任务：`task.started`、`task.done`、`task.undo`、`task.redo`、`step.done`
+- 项目：`project.created`、`project.revoked`
+- 运行：`run.started`、`run.stopped`
+- 部署：`deploy.started`、`deploy.done`、`deploy.failed`
+- 错误：`error.create`、`error.run`、`error.deploy`、`error.rpc`
+- AI：`ai.run.started`、`ai.run.finished`、`ai.run.failed`、`ai.patch.ready`、`ai.patch.applied`、`ai.patch.failed`、`ai.patch.discarded`
+
+> 事件仍走"每项目按天 jsonl + seq 续号 + 单一写入口 `appendEvent` + SSE 广播"（见继承上下文 #17），不破坏 V0.1 存储形态。
+
+---
+
+## 5. 迁移计划
+
+见 Q12 表。补充**顺序原则**：先加（协议/原语/新模组）→ 再切（UI/路由）→ 后删（旧代码/旧脚本），任何一步 `git revert` 都能回到可用态；`GM_ARCH=v01|v02` 作为过渡开关，V0.3 移除。
+
+**回退点汇总**
+- `GM_ARCH=v01`：daemon 走旧 REST + 旧流程模组。
+- `GM_UI_HOST=0`：UI 回 V0.1 四面板。
+- 旧 `platform-modules/*/index.js` 保留一个提交周期再删。
+- `gm-shared` 保留一版薄 re-export 再删（D16）。
+
+---
+
+## 6. Delta Specs 索引
+
+| 文件 | 覆盖 | 场景清单 |
+|---|---|---|
+| `specs/module-loading.feature` | 前端模组加载/运行 | 列出并加载全部平台模组；manifest 协议不兼容拒绝；缺 dist 产物报错；`import()` 加载 ESM 入口；模组拿到项目上下文与 RPC；越权 permission 拒绝；浏览器真实请求并执行 bundle；卸载释放订阅 |
+| `specs/rpc-primitives.feature` | daemon 原语 + 越界拒绝 | 根内读写成功；`../` 拒绝；绝对路径/盘符/UNC 拒绝；symlink 越界拒绝；proc 白名单放行 node/tcb/hermes；拒绝 powershell/路径形式；数组参数无 shell 注入；请求体过大 413；外源 Origin 403；未知方法 404；方法集快照 |
+| `specs/ai-edit-flow.feature` | hermes 副本改 → patch → 应用 | 副本创建排除 meta；hermes 真跑并定位会话；思考归一化 5 阶段；无变更；超时杀进程；并发两次不串会话；找不到会话分类；apply 路径越界拒绝；apply 失败回滚；discard 清理 |
+| `specs/undo-redo.feature` | 撤销/重做往返 | undo→redo→undo 文件与事件一致；redo→undo；多次 undo/redo；undo 后新操作截断 redo；撤销到基线触发 revoked 且可 redo；重启保留游标；无可撤销报错；无可重做报错 |
+| `specs/deploy-credentials.feature` | 免手工登录部署 | 已登录不重复登录；缺登录读凭据自动登录成功部署；凭据缺失给 hint；凭据长度错给 hint；环境变量优先；密钥不落事件/日志；登录失败降级不崩；并发部署复用缓存 |
+| `specs/ui-states.feature` | UI 状态（快照依据） | 初始加载态；空列表；有项目列表；AI 运行中 stage 展示；原文默认折叠/可展开；patch 审阅态；部署失败红条 + hint；undo/redo 按钮禁用态；快照文件存在 |
+
+---
+
+## 7. 验收判据表（⑥ 九条，可机械检查）
+
+> 命令以 Windows PowerShell 为主；`$root = "D:\Github\GameMagic"`。
+
+| # | 判据 | 可跑命令 / 断言 | 通过条件 |
+|---|---|---|---|
+| 1 | 源码 TS：`platform-modules/*/src/**` 无 `.js` | `Get-ChildItem -Recurse "$root\platform-modules" -Filter *.js | Where-Object { $_.FullName -notmatch '\\dist\\' -and $_.FullName -match '\\src\\' }` | 结果为空；且 `git ls-files "platform-modules/*/src/*.js"` 为空 |
+| 2 | 模组产物存在且被浏览器加载 | `Test-Path "$root\platform-modules\flow-new-game\dist\static\js\main.js"`；Playwright：断言对 `/mods/flow-new-game/dist/static/js/main.js` 的响应 200 且 `window.__GM_MOD_HOST__.activated` 含 id | 文件存在 + Playwright 绿 |
+| 3 | daemon 无流程逻辑 | `git -C $root grep -nEi "new-game|deploy|flow" -- packages/gm-daemon/src` | 无匹配（0 行） |
+| 4 | hermes 真跑 | 真跑 `flow-ai-edit` 后，用 node 读 `~/.hermes/state.db`：`SELECT id,cwd FROM sessions WHERE cwd=?` 命中 `<workDir>`；`SELECT count(*) FROM messages WHERE session_id=? AND (reasoning IS NOT NULL AND reasoning<>'' OR reasoning_content IS NOT NULL AND reasoning_content<>'')` | 会话命中 + reasoning 计数 ≥1 |
+| 5 | 归一化展示 | Playwright：AI 面板 5 个 stage 文本按序含 分析/规划/编辑/校验/完成；`details` 默认 `open=false`，点击后可见 reasoning | 断言通过 |
+| 6 | patch 应用只在根内且可见效果 | `work.diff` 后断言所有 `path` 满足 `!path.isAbsolute && !path.includes('..')`；apply 后 Playwright 点运行，iframe 正文含 AI 修改后的文本 | 断言通过 |
+| 7 | undo→redo→undo 往返 | `yarn test -- -t "undo-redo"`（`undo-redo.feature` steps）比对三次的文件哈希 + `state.events.list` 序列 | 哈希与事件一致 |
+| 8 | 部署免手工登录 | 清登录态 + 放合法 `~/.teo-credentials.json`，跑 `deploy-credentials.feature`；断言 `ok:true` 且事件无 `secretKey` 值 | 部署成功且无泄露 |
+| 9 | 测试分层 | `@(Select-String -Path "$root\笔记\项目文档\changes\2026-12-08-v02-arch\specs\*.feature" -Pattern 'Scenario:').Count` == 对应 steps `scenario(` 数；`Test-Path ...\__snapshots__`；`yarn test:e2e` | 场景数相等 + snapshot 存在 + Playwright ≥1 绿 |
+
+> 补充机器门禁：`verify-kernel-boundary.mjs` 词表加入 `fs|proc|hermes|tcb|work` 的**误用**检测（kernel 不应出现），并保留 V0.1 的拆分规避检测。
+
+---
+
+## 8. 待拍板决策表（D10 起）
+
+| ID | 决策点 | 推荐 | 影响 Q |
+|---|---|---|---|
+| D10 | 是否给每个模组发 per-mod capability token（服务端细粒度鉴权） | 推荐 V0.3 做；V0.2 先用"全局 Token + 客户端 permissions + 服务端方法白名单" | Q1/Q2/Q11 |
+| D11 | 读 `state.db` 的实现：`node:sqlite`（Node 22 实验） / `better-sqlite3` / 子进程 | 推荐 `node:sqlite`（零依赖、只读），失败回退 `better-sqlite3` | Q4 |
+| D12 | apply 单位最终确认：文件级整替（推荐）vs unified 精确补丁 | 文件级整替 + 冲突哈希检测 | Q6 |
+| D13 | work 副本位置：`<project>/.gamemagic/work/<runId>`（D4 字面）vs 项目外全局 `.work` | 推荐项目外全局（避免复制排除自身、避免污染项目）；若必须遵 D4 字面则严格排除 `.gamemagic` | Q4/Q6 |
+| D14 | tcb 密钥传递：`login -k`（已知泄露面）vs 直接写 tcb 认证文件 | 先 `login -k` + 脱敏；并行验证写认证文件格式后再切 | Q8 |
+| D15 | `gm-ui` 构建工具：Vite（继承上下文 #18）vs 保留现 `build.mjs`(esbuild) | 推荐 Vite（与 #18 一致、dev 5173 已有白名单） | Q9 |
+| D16 | `gm-shared` 去留：合并进 `gm-protocol` vs 保留薄 re-export 一版 | 推荐保留一版 re-export 过渡，V0.3 删除 | Q3/Q12 |
+| D17 | 旧 REST 兼容开关 `GM_ARCH=v01` 保留多久 | 推荐仅过渡一版，V0.3 移除 | Q12 |
+| D18 | hermes 真跑测试是否进 CI | 推荐默认 `@live` 跳过，手动/夜间跑 | Q10 |
+| D19 | checkpoint 历史上限与归档策略（防无限复制） | 推荐 50 个上限，超出归档最旧 | Q7 |
+| D20 | AI 编辑是否做成第 4 个前端模组 `flow-ai-edit`（推荐）还是并入 UI 面板 | 推荐独立模组（逻辑在模组、daemon 只原语） | Q2/Q4 |
+
+---
+
+## 9. 已知限制与风险
+
+1. **hermes 越权写盘（最高）**：`-z` 自动绕过 approvals、`--safe-mode` 不限制写（继承上下文 #7/#8）。副本只保证"真项目不被直接改"，**挡不住 hermes 写 `~`、其它盘符、绝对路径**。V0.2 缓解：提示词约束 + 只采纳 work 树 diff + apply 根内校验；根治需 OS 级隔离（容器/Windows Sandbox/受限用户/ACL），列入 D 类。
+2. **并发两次 AI 修改**：用不同 `runId`/`workDir` + `cwd` 定位会话隔离；但若用户对**同一真项目**先后 apply，需冲突检测（`pre-ai-apply` snapshot + 基线哈希）。同一真项目同时两个 apply 需串行化（daemon 按 projectId 加锁，D 决策）。
+3. **Windows 路径**：盘符大小写、`\`/`/`、长路径 `\\?\`、UNC、保留设备名（`CON`/`NUL`）。`assertWithin` 统一归一 + 拒绝绝对/盘符/UNC。
+4. **`tcb login -k` 密钥进 argv**：进程表可读；脱敏日志 + `windowsHide` 只减不除（D14）。
+5. **RPC Token 可被同源脚本读取**：仅防外部站点 CSRF，不防本机恶意扩展/脚本。
+6. **白名单内 `node` 可执行任意 JS**：原语层面无法阻止，依赖模组可信 + 本机信任模型。
+7. **`normalizeTrace` 依赖 hermes 工具名/字段形态**：工具名变化会降级到 `analyze` + `confidence:low`，不丢原文。
+8. **webpack/Vite 双构建链并存**：配置面变大，需 `prestart` 顺序保证（D15）。
+9. **checkpoint 全量复制成本**：历史上限 + 排除 `node_modules/dist`（D19）。
+10. **Playwright 浏览器/Windows 前置**：离线环境需预装；CI 文档写明。
+11. **阶段划分非语义理解**：stage 是按字段/工具名的启发式映射，不等于模型真实意图，UI 应标"平台归一化"并可看原文。
+
+---
+
+## 10. 自检（④⑥⑨ 是否全落）
+
+### 10.1 ④ 产出物
+- [x] `solution.md`（本文件）
+- [x] `specs/module-loading.feature`
+- [x] `specs/rpc-primitives.feature`
+- [x] `specs/ai-edit-flow.feature`
+- [x] `specs/undo-redo.feature`
+- [x] `specs/deploy-credentials.feature`
+- [x] `specs/ui-states.feature`
+- [x] 未生成 `specs/expected-state/`
+
+### 10.2 ⑥ 九条验收
+全部在 §7 表内逐条给出命令/断言与通过条件（1 源码 TS、2 产物被浏览器加载、3 daemon 无流程词、4 hermes 真跑、5 归一化展示、6 patch 根内+可见效果、7 undo/redo 往返、8 免登录部署、9 测试分层）。
+
+### 10.3 ⑨ 十二问
+| 问题 | 落点 |
+|---|---|
+| Q1 RPC 契约 | §3 Q1 + §4.1 |
+| Q2 前端模组加载 | §3 Q2 + §4.3 |
+| Q3 `gm-protocol` 内容 | §3 Q3 + §4.2 |
+| Q4 hermes 链路 | §3 Q4 |
+| Q5 思考归一化 | §3 Q5 |
+| Q6 patch | §3 Q6 |
+| Q7 redo 模型 | §3 Q7 |
+| Q8 部署凭据 | §3 Q8 |
+| Q9 构建链 | §3 Q9 |
+| Q10 测试分层 | §3 Q10 |
+| Q11 安全边界 | §3 Q11 + §9 |
+| Q12 迁移策略 | §3 Q12 + §5 |
+
+### 10.4 其他约束
+- [x] 锁定决策 D1–D6 + hermes A 方案未重开（§1/§2/§3 均按其执行）。
+- [x] 未写任何业务代码（只写 `solution.md` 与 6 个 `.feature`）。
+- [x] 未做 git 写操作。
+- [x] 未改 GTS-Play 仓。
+- [x] 引用既有事实标注「见继承上下文 #N」；本方案新增读取的现状文件按 `file:line` 引用（如 `core.ts:198-216`、`server.ts:78-98`、`state.ts:33-46`、`checkpoints.ts:16-26`）。
+- [x] 调查 ≤3 轮（目标目录、根 `package.json`、daemon/kernel/module 现状各 1 轮），未超出预算。
