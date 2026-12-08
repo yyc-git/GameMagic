@@ -195,6 +195,12 @@ export function workApply(params: WorkApplyParams): WorkApplyResult {
   const diff = workDiff({ projectId: params.projectId, runId });
   let targets = diff.files;
   if (params.paths) {
+    // Validate every requested path before filtering so traversal attempts are
+    // rejected instead of silently ignored.
+    for (const rel of params.paths) {
+      assertWithin(projectRoot, rel);
+      assertWithin(dest, rel);
+    }
     const wanted = new Set(params.paths);
     targets = diff.files.filter((file) => wanted.has(file.path));
   }
@@ -242,7 +248,9 @@ export function workApply(params: WorkApplyParams): WorkApplyResult {
 
   emitEvent(params.projectId, "ai.patch.applied", {
     files: targets.map((file) => file.path),
-    checkpointSeq: checkpoint.seq
+    fileCount: targets.length,
+    checkpointSeq: checkpoint.seq,
+    ...(params.checks ? { checks: params.checks } : {})
   });
   return { applied: targets, checkpointSeq: checkpoint.seq };
 }

@@ -10,4 +10,5 @@
 npm run dev
 ```
 
-V0.1 的“运行”就是一个极简静态服务器（`server.cjs`），默认端口 43200。
+“运行”是一个极简静态服务器：源码 `src/server.ts` 在构建期编译为 `dist/server.js`，
+`npm run dev` / `node dist/server.js` 启动，默认端口 43200（可用 `PORT` 覆盖）。

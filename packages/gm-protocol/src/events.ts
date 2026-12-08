@@ -21,7 +21,12 @@ export type GmEventType =
   | "ai.patch.ready"
   | "ai.patch.applied"
   | "ai.patch.failed"
-  | "ai.patch.discarded";
+  | "ai.patch.discarded"
+  | "cage.check"
+  | "cage.passed"
+  | "cage.blocked"
+  | "agent.provision.requested"
+  | "agent.provision.ready";
 
 export interface GmEvent {
   seq: number;

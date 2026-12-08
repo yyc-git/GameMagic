@@ -129,14 +129,16 @@ describe("security regressions", () => {
       process.env.GM_REPO_ROOT as string,
       "platform-modules",
       "flow-deploy",
-      "index.js"
+      "src",
+      "index.ts"
     )) as { run: (ctx: Record<string, unknown>) => Promise<unknown> };
 
     const workDir = fs.mkdtempSync(path.join(os.tmpdir(), "gm-deploy-"));
     const ctx = {
-      projectId: "a&mkdir INJECTED &",
-      projectDir: workDir,
-      append: () => undefined
+      project: { id: "a&mkdir INJECTED &" },
+      append: () => undefined,
+      log: () => undefined,
+      rpc: { call: () => Promise.reject(new Error("should not be called")) }
     };
     await expect(Promise.resolve(deployModule.run(ctx))).rejects.toThrow(/不合法/);
     expect(fs.existsSync(path.join(workDir, "INJECTED"))).toBe(false);

@@ -1,6 +1,7 @@
 import type { ErrorCode } from "./errors";
 import type { GmEventType } from "./events";
 import type { RawMessage } from "./trace";
+import type { CageCheck, CageSpec, Patch } from "./patch";
 
 export const RPC = {
   fs: {
@@ -36,7 +37,8 @@ export const RPC = {
     diff: "work.diff",
     apply: "work.apply",
     discard: "work.discard",
-    list: "work.list"
+    list: "work.list",
+    cageApply: "work.cageApply"
   },
   hermes: {
     status: "hermes.status",
@@ -52,7 +54,8 @@ export const RPC = {
   },
   sys: {
     health: "sys.health",
-    describe: "sys.describe"
+    describe: "sys.describe",
+    agentProvision: "sys.agent.provision"
   }
 } as const;
 
@@ -84,6 +87,7 @@ export const RPC_METHODS: readonly string[] = [
   RPC.work.apply,
   RPC.work.discard,
   RPC.work.list,
+  RPC.work.cageApply,
   RPC.hermes.status,
   RPC.hermes.run,
   RPC.hermes.sessions,
@@ -91,12 +95,13 @@ export const RPC_METHODS: readonly string[] = [
   RPC.auth.tcb.status,
   RPC.auth.tcb.ensure,
   RPC.sys.health,
-  RPC.sys.describe
+  RPC.sys.describe,
+  RPC.sys.agentProvision
 ];
 
 export type RpcMethod = (typeof RPC_METHODS)[number];
 
-export type PathRoot = "project" | "template" | "work";
+export type PathRoot = "project" | "template" | "work" | "projects";
 
 export interface PathRef {
   root: PathRoot;
@@ -171,9 +176,33 @@ export interface HermesStatus {
   version: string;
 }
 
+export type AgentSource = "env" | "path" | "system" | "repo" | "missing";
+
+export interface AgentStatus {
+  available: boolean;
+  source: AgentSource;
+  version: string;
+  entry?: string;
+  /** Isolated home used when the bundled agent (not the user's) runs. */
+  hermesHome?: string;
+  needDownload: boolean;
+  minVersion: string;
+}
+
+export interface SysAgentProvisionResult {
+  needDownload: boolean;
+  sizeBytes: number;
+  url: string;
+  hint: string;
+  minVersion: string;
+  installed?: boolean;
+  sha256?: string;
+}
+
 export interface TcbStatus {
   available: boolean;
   loggedIn: boolean;
+  entry?: string;
   detail?: string;
 }
 
@@ -181,6 +210,7 @@ export interface Health {
   ok: true;
   versions: { node: string; daemon: string; protocol: string };
   hermes: HermesStatus;
+  agent: AgentStatus;
   tcb: TcbStatus;
 }
 
@@ -397,6 +427,8 @@ export interface WorkApplyParams {
   runId: string;
   paths?: string[];
   mode?: "whole-file";
+  /** Cage results recorded on the ai.patch.applied event (D38). */
+  checks?: CageCheck[];
 }
 export interface WorkApplyResult {
   applied: DiffFile[];
@@ -418,6 +450,19 @@ export interface WorkListResult {
   runs: WorkListEntry[];
 }
 
+export interface WorkCageApplyParams {
+  projectId: string;
+  runId: string;
+  spec: CageSpec;
+  patch: Patch;
+}
+export interface WorkCageApplyResult {
+  checks: CageCheck[];
+  ok: boolean;
+  blockedAt: number | null;
+  apply?: WorkApplyResult;
+}
+
 // hermes.* (types only in V0.2 round 1)
 
 export type HermesClassification =
@@ -433,6 +478,7 @@ export type HermesClassification =
 export interface HermesRunParams {
   projectId: string;
   prompt: string;
+  runId?: string;
   timeoutMs?: number;
 }
 export interface HermesRunResult {
@@ -465,6 +511,8 @@ export interface HermesMessagesParams {
 
 export interface AuthTcbStatusResult {
   loggedIn: boolean;
+  available: boolean;
+  entry?: string;
   detail?: string;
 }
 export interface AuthTcbEnsureParams {
@@ -474,6 +522,7 @@ export interface AuthTcbEnsureResult {
   ok: boolean;
   method: "existing" | "apikey" | "none";
   hint?: string;
+  entry?: string;
 }
 
 // sys.*

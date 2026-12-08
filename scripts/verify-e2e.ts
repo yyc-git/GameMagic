@@ -1,0 +1,113 @@
+import { spawn, spawnSync } from "node:child_process";
+import * as fs from "node:fs";
+import * as path from "node:path";
+
+const repo = process.cwd();
+const distIndex = path.join(repo, "packages", "gm-ui", "dist", "index.html");
+if (!fs.existsSync(distIndex)) {
+  console.error("FAIL e2e: packages/gm-ui/dist/index.html missing, run `yarn build` first");
+  process.exit(1);
+}
+
+const projectsRoot = path.join(repo, ".tmp", `verify-e2e-${Date.now()}`);
+fs.mkdirSync(projectsRoot, { recursive: true });
+const port = 45000 + Math.floor(Math.random() * 1000);
+const daemon = spawn(
+  process.execPath,
+  ["--import", "tsx", path.join(repo, "packages", "gm-daemon", "src", "index.ts")],
+  {
+    cwd: repo,
+    env: {
+      ...process.env,
+      GM_PORT: String(port),
+      GM_PROJECTS_DIR: projectsRoot,
+      GM_REPO_ROOT: repo
+    },
+    stdio: ["ignore", "pipe", "pipe"]
+  }
+);
+
+let log = "";
+daemon.stdout.on("data", (chunk) => (log += chunk.toString()));
+daemon.stderr.on("data", (chunk) => (log += chunk.toString()));
+
+const base = `http://127.0.0.1:${port}`;
+
+function killDaemon(): void {
+  if (!daemon.pid) {
+    return;
+  }
+  if (process.platform === "win32") {
+    spawnSync("taskkill", ["/PID", String(daemon.pid), "/T", "/F"], { windowsHide: true });
+  } else {
+    try {
+      process.kill(daemon.pid, "SIGTERM");
+    } catch {
+      // ignore
+    }
+  }
+}
+
+function fail(message: string): never {
+  console.error("FAIL e2e: " + message);
+  if (log.trim()) {
+    console.error(log.trim());
+  }
+  killDaemon();
+  process.exit(1);
+}
+
+const sleep = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
+
+async function main(): Promise<void> {
+  for (let i = 0; i < 120; i += 1) {
+    try {
+      const res = await fetch(base + "/api/health");
+      if (res.ok) {
+        break;
+      }
+    } catch {
+      // retry
+    }
+    if (i === 119) {
+      fail("daemon not ready");
+    }
+    await sleep(150);
+  }
+
+  const page = await fetch(base + "/");
+  const html = await page.text();
+  if (!page.ok || !html.includes('<div id="root">')) {
+    fail("UI shell is not served at /");
+  }
+
+  const mods = (await fetch(base + "/api/mods").then((res) => res.json())) as {
+    id: string;
+    entryUrl: string;
+  }[];
+  const newGame = mods.find((mod) => mod.id === "flow-new-game");
+  if (!newGame) {
+    fail("/api/mods does not expose flow-new-game");
+  }
+  const bundle = await fetch(base + newGame.entryUrl);
+  if (!bundle.ok) {
+    fail(`module bundle ${newGame.entryUrl} not served`);
+  }
+  const session = (await fetch(base + "/api/session").then((res) => res.json())) as { token: string };
+  const rpc = await fetch(base + "/api/rpc", {
+    method: "POST",
+    headers: { "Content-Type": "application/json", "X-GM-Token": session.token },
+    body: JSON.stringify({ v: 1, id: "e2e", modId: "test", method: "sys.health", params: {} })
+  }).then((res) => res.json());
+  if (!rpc.ok) {
+    fail("RPC sys.health failed");
+  }
+  console.log("PASS e2e: UI shell, /api/mods, module bundle, /api/session, RPC sys.health");
+}
+
+main()
+  .then(() => {
+    killDaemon();
+    process.exit(0);
+  })
+  .catch((err) => fail(err instanceof Error ? err.message : String(err)));

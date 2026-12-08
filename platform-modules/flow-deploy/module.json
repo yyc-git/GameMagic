@@ -2,11 +2,18 @@
   "id": "flow-deploy",
   "kind": "platform-flow",
   "layer": "platform",
-  "entry": "./index.js",
+  "version": "0.2.0",
+  "protocol": "gm-protocol",
+  "protocolRange": "^0.2.0",
+  "format": "esm",
+  "entry": "./dist/static/js/main.js",
+  "exports": ["activate", "deactivate", "run"],
+  "permissions": ["proc.*", "auth.*", "state.*"],
   "params": {
     "action": "ship",
     "route": "deploy",
     "label": "部署到 CloudBase",
     "envId": "meta3d-local-9gacdhjl439cff76"
-  }
+  },
+  "ui": { "action": true, "panel": null }
 }

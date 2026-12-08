@@ -156,3 +156,132 @@ iframe {
   border-radius: 6px;
   background: white;
 }
+
+/* V0.2 additions */
+.banner {
+  border: 1px solid #5a2a2a;
+  background: #2a1515;
+  border-radius: 6px;
+  padding: 8px;
+  margin-bottom: 8px;
+}
+
+.banner .hint {
+  color: #f0b37e;
+  margin-top: 4px;
+  white-space: pre-wrap;
+}
+
+.stages {
+  list-style: none;
+  padding: 0;
+  margin: 12px 0 0;
+}
+
+.stage {
+  border-left: 3px solid #2a2f3a;
+  padding: 6px 8px;
+  margin-bottom: 6px;
+  background: #14171d;
+  border-radius: 4px;
+}
+
+.stage-analyze { border-left-color: #6aa2ff; }
+.stage-plan { border-left-color: #b98cff; }
+.stage-edit { border-left-color: #62d26f; }
+.stage-verify { border-left-color: #f0b37e; }
+.stage-done { border-left-color: #9aa4b2; }
+
+.stage-head {
+  display: flex;
+  gap: 8px;
+  align-items: baseline;
+}
+
+.stage-label {
+  font-weight: 600;
+}
+
+.stage-title {
+  color: #c9d2e0;
+  flex: 1;
+}
+
+.confidence {
+  font-size: 11px;
+  color: #8b95a5;
+}
+
+.raw-details {
+  margin-top: 4px;
+}
+
+.raw-details summary {
+  cursor: pointer;
+  color: #9aa4b2;
+  font-size: 12px;
+}
+
+.raw {
+  white-space: pre-wrap;
+  word-break: break-word;
+  background: #0f1115;
+  border: 1px solid #262b36;
+  border-radius: 6px;
+  padding: 8px;
+  font-size: 12px;
+  max-height: 260px;
+  overflow: auto;
+}
+
+.diff-panel {
+  margin-top: 12px;
+}
+
+.diff-panel h3 {
+  font-size: 13px;
+  color: #9aa4b2;
+  margin: 0 0 8px;
+}
+
+.diff-list {
+  list-style: none;
+  padding: 0;
+  margin: 0 0 8px;
+}
+
+.diff {
+  border: 1px solid #262b36;
+  border-radius: 6px;
+  padding: 6px 8px;
+  margin-bottom: 6px;
+}
+
+.diff-path {
+  font-family: ui-monospace, Consolas, monospace;
+}
+
+.diff-stat {
+  margin-left: 8px;
+  color: #8b95a5;
+  font-size: 12px;
+}
+
+.diff .unified {
+  white-space: pre-wrap;
+  font-size: 11px;
+  max-height: 160px;
+  overflow: auto;
+  color: #a8d1a8;
+}
+
+.mod {
+  border: 1px solid #262b36;
+  border-radius: 6px;
+  padding: 6px 8px;
+  margin-top: 6px;
+}
+
+.mod-loaded { border-left: 3px solid #62d26f; }
+.mod-incompatible { border-left: 3px solid #f0b37e; }
+.mod-error { border-left: 3px solid #ff6b6b; }

@@ -2,6 +2,7 @@ import * as fs from "node:fs";
 import * as path from "node:path";
 import type { PathRef } from "gm-protocol";
 import { projectsRoot, templateDir, workRoot } from "./config";
+
 import { fail } from "./errors";
 
 export function assertProjectId(projectId: string): string {
@@ -113,6 +114,12 @@ export function resolveRef(ref: PathRef, opts: { write?: boolean } = {}): string
       return assertWithin(path.join(base, assertRunId(ref.runId)), rel);
     }
     return assertWithin(base, rel);
+  }
+  if (ref.root === "projects") {
+    if (opts.write) {
+      fail("E_FORBIDDEN", "projects 根只读");
+    }
+    return assertWithin(projectsRoot(), rel);
   }
   fail("E_BAD_REQUEST", "未知 ref.root");
 }

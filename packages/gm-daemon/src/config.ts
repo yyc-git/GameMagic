@@ -1,3 +1,5 @@
+import * as fs from "node:fs";
+import * as os from "node:os";
 import * as path from "node:path";
 
 export const META_DIR = ".gamemagic";
@@ -21,6 +23,11 @@ export function moduleRoots(): string[] {
 }
 
 export function uiDist(): string {
+  // Portable layout: dist-portable/ui next to app/daemon.js.
+  const portable = path.join(repoRoot(), "ui");
+  if (fs.existsSync(path.join(portable, "index.html"))) {
+    return portable;
+  }
   return path.join(repoRoot(), "packages", "gm-ui", "dist");
 }
 
@@ -40,4 +47,36 @@ export function workRoot(projectId: string): string {
 
 export function tokenFile(): string {
   return path.join(repoRoot(), META_DIR, "runtime", "token");
+}
+
+function firstExisting(candidates: string[]): string | null {
+  for (const candidate of candidates) {
+    if (candidate && fs.existsSync(candidate)) {
+      return candidate;
+    }
+  }
+  return null;
+}
+
+/**
+ * Hermes writes its sqlite state to different locations depending on install
+ * method / platform. Resolve the first existing candidate.
+ */
+export function hermesDbPath(): string {
+  const home = os.homedir();
+  const candidates = [
+    process.env.GM_HERMES_DB,
+    process.env.HERMES_HOME ? path.join(process.env.HERMES_HOME, "state.db") : "",
+    path.join(home, ".hermes", "state.db"),
+    process.env.LOCALAPPDATA ? path.join(process.env.LOCALAPPDATA, "hermes", "state.db") : "",
+    process.env.APPDATA ? path.join(process.env.APPDATA, "hermes", "state.db") : ""
+  ].filter((item): item is string => Boolean(item));
+  return firstExisting(candidates) ?? candidates[1] ?? path.join(home, ".hermes", "state.db");
+}
+
+export function teoCredentialsPath(): string {
+  if (process.env.GM_TEO_CREDENTIALS) {
+    return process.env.GM_TEO_CREDENTIALS;
+  }
+  return path.join(os.homedir(), ".teo-credentials.json");
 }

@@ -8,6 +8,7 @@ import {
   flowRoute,
   getEvents,
   health,
+  listMods,
   listProjects,
   removeSseClient,
   runProject,
@@ -16,6 +17,9 @@ import {
 } from "./core";
 import { arch, DEV_ORIGIN, uiDist } from "./config";
 import { handleRpc } from "./rpc";
+import { handleMcp } from "./mcp";
+import { ensureToken } from "./token";
+import { GM_PROTOCOL_VERSION } from "gm-protocol";
 
 const CONTENT_TYPES: Record<string, string> = {
   ".html": "text/html; charset=utf-8",
@@ -109,6 +113,44 @@ function serveStatic(req: http.IncomingMessage, res: http.ServerResponse, pathna
     res.end(
       "<!doctype html><meta charset=utf-8><h1>GameMagic UI 尚未构建</h1><p>请运行 <code>yarn build:ui</code> 后刷新。</p>"
     );
+    return;
+  }
+  const type = CONTENT_TYPES[path.extname(file)] || "application/octet-stream";
+  res.writeHead(200, { "Content-Type": type });
+  fs.createReadStream(file).pipe(res);
+}
+
+function serveModuleFile(
+  req: http.IncomingMessage,
+  res: http.ServerResponse,
+  pathname: string
+): void {
+  const match = /^\/mods\/([^/]+)\/(.+)$/.exec(pathname);
+  if (!match) {
+    res.writeHead(404);
+    res.end("not found");
+    return;
+  }
+  const modId = decodeURIComponent(match[1]);
+  const mod = listMods().find((item) => item.id === modId);
+  if (!mod) {
+    res.writeHead(404);
+    res.end("module not found");
+    return;
+  }
+  let relative: string;
+  try {
+    relative = decodeURIComponent(match[2]);
+  } catch {
+    res.writeHead(400);
+    res.end("bad request");
+    return;
+  }
+  const base = path.resolve(mod.dir);
+  const file = path.resolve(base, relative);
+  if (!isWithin(base, file) || !fs.existsSync(file) || !fs.statSync(file).isFile()) {
+    res.writeHead(404);
+    res.end("not found");
     return;
   }
   const type = CONTENT_TYPES[path.extname(file)] || "application/octet-stream";
@@ -218,6 +260,11 @@ async function handle(req: http.IncomingMessage, res: http.ServerResponse): Prom
     return;
   }
 
+  if (pathname === "/mcp") {
+    await handleMcp(req, res);
+    return;
+  }
+
   if (req.method !== "GET" && req.method !== "HEAD") {
     const origin = req.headers.origin;
     if (origin && !originAllowed(req, origin)) {
@@ -237,7 +284,30 @@ async function handle(req: http.IncomingMessage, res: http.ServerResponse): Prom
   }
 
   if (pathname === "/api/mods" && req.method === "GET") {
-    sendJson(res, 200, []);
+    sendJson(
+      res,
+      200,
+      listMods().map((mod) => ({ ...mod.manifest, entryUrl: mod.entryUrl }))
+    );
+    return;
+  }
+
+  if (pathname === "/api/session" && req.method === "GET") {
+    const origin = req.headers.origin;
+    if (origin && !originAllowed(req, origin)) {
+      sendJson(res, 403, { error: "Origin 不被允许" });
+      return;
+    }
+    sendJson(res, 200, {
+      token: ensureToken(),
+      protocolVersion: GM_PROTOCOL_VERSION,
+      devOrigin: DEV_ORIGIN
+    });
+    return;
+  }
+
+  if (pathname.startsWith("/mods/") && req.method === "GET") {
+    serveModuleFile(req, res, pathname);
     return;
   }
 

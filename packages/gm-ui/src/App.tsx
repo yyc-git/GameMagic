@@ -1,0 +1,461 @@
+import { useEffect, useRef, useState } from "react";
+import type {
+  DiffFile,
+  GmEvent,
+  HealthResponse,
+  ModContext,
+  ProjectSummary,
+  StageSegment,
+  TaskState
+} from "gm-protocol";
+import { makeRpcClient, RPC } from "gm-protocol";
+import {
+  AiPanel,
+  AppShell,
+  ErrorBanner,
+  LoadingState,
+  ModList,
+  ProjectDetailPanel,
+  ProjectListPanel,
+  RunPreview,
+  type ModSummary
+} from "./components";
+import { ModHost, type ModStatus, type RawManifest } from "./mod-host";
+import {
+  getProtocolVersion,
+  getTask,
+  health as fetchHealth,
+  listEvents,
+  listProjects,
+  loadSession,
+  rpc,
+  slugify,
+  subscribeEvents
+} from "./rpc";
+
+declare global {
+  interface Window {
+    __GM_MOD_HOST__?: { loaded: string[]; activated: string[]; statuses: ModStatus[] };
+  }
+}
+
+function summaryFromStatuses(statuses: ModStatus[]): ModSummary[] {
+  return statuses.map((item) => ({
+    id: item.id,
+    label: item.label,
+    status: item.status,
+    detail: item.detail
+  }));
+}
+
+export function App(): JSX.Element {
+  const [ready, setReady] = useState(false);
+  const [health, setHealth] = useState<HealthResponse | null>(null);
+  const [projects, setProjects] = useState<ProjectSummary[]>([]);
+  const [projectsLoading, setProjectsLoading] = useState(true);
+  const [selectedId, setSelectedId] = useState("");
+  const [task, setTask] = useState<TaskState | null>(null);
+  const [events, setEvents] = useState<GmEvent[]>([]);
+  const [modStatuses, setModStatuses] = useState<ModStatus[]>([]);
+  const [runUrl, setRunUrl] = useState("");
+  const [requirement, setRequirement] = useState("");
+  const [notice, setNotice] = useState("");
+  const [error, setError] = useState("");
+  const [hint, setHint] = useState("");
+  const [busy, setBusy] = useState(false);
+
+  const [prompt, setPrompt] = useState("");
+  const [aiStatus, setAiStatus] = useState<"idle" | "running" | "ready" | "applied" | "error">("idle");
+  const [stages, setStages] = useState<StageSegment[]>([]);
+  const [diffFiles, setDiffFiles] = useState<DiffFile[]>([]);
+  const [aiRunId, setAiRunId] = useState("");
+
+  const hostRef = useRef<ModHost | null>(null);
+  const selectedRef = useRef("");
+  selectedRef.current = selectedId;
+
+  function makeContext(project: { id: string; name?: string; requirement?: string }): ModContext {
+    return {
+      modId: "gm-ui",
+      protocolVersion: getProtocolVersion(),
+      project,
+      rpc: makeRpcClient((method, params) =>
+        rpc(method, (params as Record<string, unknown>) ?? {})
+      ),
+      events: {
+        list: () => listEvents(project.id),
+        subscribe: (handler) => subscribeEvents((event) => handler(event))
+      },
+      ui: {
+        mount: () => undefined,
+        toast: (message) => setNotice(message)
+      },
+      append: (type, payload = {}) =>
+        rpc(RPC.state.eventsAppend, { projectId: project.id, type, payload }) as Promise<GmEvent>,
+      log: (level, message) => {
+        if (level === "error") {
+          console.error(`[mod] ${message}`);
+        }
+      }
+    };
+  }
+
+  async function refreshProjects(): Promise<ProjectSummary[]> {
+    setProjectsLoading(true);
+    try {
+      const list = await listProjects();
+      setProjects(list);
+      return list;
+    } finally {
+      setProjectsLoading(false);
+    }
+  }
+
+  async function loadProject(id: string): Promise<void> {
+    try {
+      setTask(await getTask(id));
+      setEvents(await listEvents(id));
+    } catch (err) {
+      setError(err instanceof Error ? err.message : String(err));
+    }
+  }
+
+  useEffect(() => {
+    let cancelled = false;
+    (async () => {
+      try {
+        await loadSession();
+        const host = new ModHost(getProtocolVersion());
+        hostRef.current = host;
+        const statuses = await host.load({
+          fetchManifests: async () => {
+            const res = await fetch("/api/mods");
+            return (await res.json()) as RawManifest[];
+          },
+          importModule: async (url) => {
+            const absolute = new URL(url, window.location.origin).href;
+            return (await import(/* @vite-ignore */ absolute)) as Record<string, unknown>;
+          }
+        });
+        if (cancelled) {
+          return;
+        }
+        setModStatuses(statuses);
+        for (const status of statuses) {
+          if (status.status === "loaded") {
+            await host.activate(status.id, makeContext({ id: "" }));
+          }
+        }
+        window.__GM_MOD_HOST__ = host.globals();
+        setHealth(await fetchHealth());
+        await refreshProjects();
+        setReady(true);
+      } catch (err) {
+        if (!cancelled) {
+          setError(err instanceof Error ? err.message : String(err));
+          setReady(true);
+        }
+      }
+    })();
+    return () => {
+      cancelled = true;
+    };
+  }, []);
+
+  useEffect(() => {
+    const unsubscribe = subscribeEvents((event) => {
+      if (event && "type" in event) {
+        if (selectedRef.current) {
+          setEvents((prev) =>
+            prev.some((item) => item.seq === event.seq && item.type === event.type)
+              ? prev
+              : [...prev, event]
+          );
+          void getTask(selectedRef.current).then(setTask).catch(() => undefined);
+        }
+        if (
+          event.type === "project.created" ||
+          event.type === "task.done" ||
+          event.type === "task.undo" ||
+          event.type === "task.redo" ||
+          event.type === "project.revoked" ||
+          event.type === "ai.patch.applied"
+        ) {
+          void refreshProjects();
+        }
+      }
+    });
+    return unsubscribe;
+  }, []);
+
+  async function selectProject(id: string): Promise<void> {
+    setSelectedId(id);
+    setNotice("");
+    setError("");
+    setHint("");
+    setAiStatus("idle");
+    setStages([]);
+    setDiffFiles([]);
+    await loadProject(id);
+  }
+
+  async function createProject(): Promise<void> {
+    setBusy(true);
+    setError("");
+    setHint("");
+    setNotice("");
+    try {
+      const name = `project-${Date.now()}`;
+      const id = slugify(name);
+      const ctx = makeContext({ id, name, requirement });
+      await hostRef.current?.invoke("flow-new-game", "run", ctx);
+      setRequirement("");
+      await refreshProjects();
+      await selectProject(id);
+      setNotice(`已创建项目 ${id}`);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : String(err));
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  function projectById(id: string): ProjectSummary | undefined {
+    return projects.find((project) => project.id === id);
+  }
+
+  async function runProject(id: string): Promise<void> {
+    setBusy(true);
+    setError("");
+    setHint("");
+    try {
+      const project = projectById(id) ?? { id, name: id, createdAt: new Date().toISOString() };
+      const result = await hostRef.current?.invoke<{ url: string }>(
+        "flow-run-game",
+        "run",
+        makeContext(project)
+      );
+      if (result?.url) {
+        setRunUrl(result.url);
+        setNotice(`运行中: ${result.url}`);
+      }
+    } catch (err) {
+      setError(err instanceof Error ? err.message : String(err));
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function deployProject(id: string): Promise<void> {
+    setBusy(true);
+    setError("");
+    setHint("");
+    try {
+      const project = projectById(id) ?? { id, name: id, createdAt: new Date().toISOString() };
+      const result = await hostRef.current?.invoke<{
+        ok: boolean;
+        url: string;
+        error?: string;
+        hint?: string;
+      }>("flow-deploy", "run", makeContext(project));
+      if (result?.ok) {
+        setNotice(`部署成功: ${result.url}`);
+        if (result.url.startsWith("http")) {
+          setRunUrl(result.url);
+        }
+      } else {
+        setError(result?.error ?? "部署失败");
+        setHint(result?.hint ?? "");
+      }
+    } catch (err) {
+      setError(err instanceof Error ? err.message : String(err));
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function undo(): Promise<void> {
+    if (!selectedId) {
+      return;
+    }
+    setBusy(true);
+    setError("");
+    try {
+      await rpc(RPC.state.undo, { projectId: selectedId });
+      setNotice("已撤销");
+      await refreshProjects();
+      await loadProject(selectedId);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : String(err));
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function redo(): Promise<void> {
+    if (!selectedId) {
+      return;
+    }
+    setBusy(true);
+    setError("");
+    try {
+      await rpc(RPC.state.redo, { projectId: selectedId });
+      setNotice("已重做");
+      await refreshProjects();
+      await loadProject(selectedId);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : String(err));
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function aiRun(): Promise<void> {
+    if (!selectedId) {
+      return;
+    }
+    setBusy(true);
+    setError("");
+    setHint("");
+    setAiStatus("running");
+    setStages([]);
+    setDiffFiles([]);
+    try {
+      const project = projectById(selectedId) ?? { id: selectedId, name: selectedId, createdAt: "" };
+      const result = await hostRef.current?.invoke<{
+        ok: boolean;
+        runId: string;
+        error?: string;
+        trace?: { stages: StageSegment[] };
+        diff?: { files: DiffFile[] };
+        classification?: string;
+      }>("flow-ai-edit", "run", makeContext(project), prompt);
+      setAiRunId(result?.runId ?? "");
+      setStages(result?.trace?.stages ?? []);
+      setDiffFiles(result?.diff?.files ?? []);
+      if (result?.ok) {
+        setAiStatus("ready");
+        setNotice("hermes 已生成改动，请审阅后应用");
+      } else {
+        setAiStatus("error");
+        setError(result?.error ?? "hermes 运行失败");
+        setHint(result?.classification ?? "");
+      }
+      await loadProject(selectedId);
+    } catch (err) {
+      setAiStatus("error");
+      setError(err instanceof Error ? err.message : String(err));
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function aiApply(): Promise<void> {
+    if (!selectedId || !aiRunId) {
+      return;
+    }
+    setBusy(true);
+    setError("");
+    try {
+      const project = projectById(selectedId) ?? { id: selectedId, name: selectedId, createdAt: "" };
+      await hostRef.current?.invoke("flow-ai-edit", "apply", makeContext(project), aiRunId);
+      setAiStatus("applied");
+      setDiffFiles([]);
+      setNotice("改动已应用");
+      await loadProject(selectedId);
+      await refreshProjects();
+    } catch (err) {
+      setError(err instanceof Error ? err.message : String(err));
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function aiDiscard(): Promise<void> {
+    if (!selectedId || !aiRunId) {
+      return;
+    }
+    setBusy(true);
+    try {
+      const project = projectById(selectedId) ?? { id: selectedId, name: selectedId, createdAt: "" };
+      await hostRef.current?.invoke("flow-ai-edit", "discard", makeContext(project), aiRunId);
+      setAiStatus("idle");
+      setDiffFiles([]);
+      setStages([]);
+      setNotice("已丢弃副本");
+    } catch (err) {
+      setError(err instanceof Error ? err.message : String(err));
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  if (!ready) {
+    return (
+      <AppShell>
+        <LoadingState />
+      </AppShell>
+    );
+  }
+
+  const selectedProject = projectById(selectedId);
+  return (
+    <AppShell>
+      <section className="panel">
+        <h2>新建项目</h2>
+        <div className="stack">
+          <textarea
+            rows={4}
+            placeholder="描述你想做的游戏需求……"
+            value={requirement}
+            onChange={(event) => setRequirement(event.target.value)}
+          />
+          <button disabled={busy || !requirement.trim()} onClick={() => void createProject()}>
+            提交
+          </button>
+          {health && !health.hermes.available && (
+            <div className="error">hermes 不可用：请安装 hermes CLI 并确认其在 PATH 中。</div>
+          )}
+          {notice && <div className="notice">{notice}</div>}
+        </div>
+        <ProjectListPanel
+          projects={projects}
+          selectedId={selectedId}
+          loading={projectsLoading}
+          busy={busy}
+          onSelect={(id) => void selectProject(id)}
+          onRun={(id) => void runProject(id)}
+          onDeploy={(id) => void deployProject(id)}
+        />
+        <ModList mods={summaryFromStatuses(modStatuses)} />
+      </section>
+
+      <section className="panel">
+        {error && <ErrorBanner message={error} hint={hint || undefined} />}
+        <ProjectDetailPanel
+          project={selectedProject}
+          task={task}
+          events={events}
+          busy={busy}
+          onUndo={() => void undo()}
+          onRedo={() => void redo()}
+        />
+        <AiPanel
+          prompt={prompt}
+          busy={busy || !selectedId}
+          status={aiStatus}
+          stages={stages}
+          files={diffFiles}
+          error={aiStatus === "error" ? error : undefined}
+          hint={hint}
+          onPromptChange={setPrompt}
+          onRun={() => void aiRun()}
+          onApply={() => void aiApply()}
+          onDiscard={() => void aiDiscard()}
+        />
+      </section>
+
+      <RunPreview url={runUrl} />
+    </AppShell>
+  );
+}

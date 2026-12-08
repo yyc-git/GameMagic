@@ -13,3 +13,9 @@ build/
 .gamemagic/notes/
 .opencode-brief-*.md
 .opencode-session-meta/
+
+test-results/
+playwright-report/
+dist-portable/
+.agent-home/
+

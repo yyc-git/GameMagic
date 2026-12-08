@@ -22,7 +22,9 @@ function excludedPrefixes(store: Store): string[] {
 }
 
 function isExcluded(store: Store, rel: string): boolean {
-  if (rel.split(path.sep).some((part) => part === "node_modules" || part === "dist")) {
+  // V0.2: only node_modules is skipped. A runnable server artifact under a
+  // `dist/` folder must survive undo/redo, so it is snapshotted too.
+  if (rel.split(path.sep).some((part) => part === "node_modules")) {
     return true;
   }
   for (const prefix of excludedPrefixes(store)) {

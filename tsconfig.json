@@ -12,5 +12,11 @@
     "sourceMap": false,
     "types": ["node"]
   },
+  "ts-node": {
+    "compilerOptions": {
+      "module": "CommonJS",
+      "moduleResolution": "Node"
+    }
+  },
   "exclude": ["node_modules", "**/dist", "**/.tmp"]
 }

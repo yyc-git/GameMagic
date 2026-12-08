@@ -1,0 +1,17 @@
+{
+  "id": "flow-ai-edit",
+  "kind": "platform-flow",
+  "layer": "platform",
+  "version": "0.2.0",
+  "protocol": "gm-protocol",
+  "protocolRange": "^0.2.0",
+  "format": "esm",
+  "entry": "./dist/static/js/main.js",
+  "exports": ["activate", "deactivate", "run", "apply", "discard", "createHermesAdapter"],
+  "permissions": ["work.*", "hermes.*", "state.*"],
+  "params": {
+    "action": "ai-edit",
+    "label": "AI 改进"
+  },
+  "ui": { "action": true, "panel": "ai" }
+}

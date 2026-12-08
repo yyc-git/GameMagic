@@ -23,6 +23,8 @@ import type {
   ShipResult
 } from "gm-shared";
 import { moduleRoots, META_DIR, projectsRoot, templateDir } from "./config";
+import { detectAgent } from "../../gm-agent/src/index";
+import * as legacyFlows from "../legacy/flows";
 
 interface SseClient {
   write: (chunk: string) => void;
@@ -178,6 +180,35 @@ export function getEvents(projectId: string): GmEvent[] {
   return readEvents(storeFor(projectId));
 }
 
+export interface ModEntry {
+  id: string;
+  dir: string;
+  manifest: Record<string, unknown>;
+  entryUrl: string;
+}
+
+export function listMods(): ModEntry[] {
+  const out: ModEntry[] = [];
+  for (const loaded of loadModules(moduleRoots())) {
+    let manifest: Record<string, unknown>;
+    try {
+      manifest = JSON.parse(
+        fs.readFileSync(path.join(loaded.dir, "module.json"), "utf8")
+      ) as Record<string, unknown>;
+    } catch {
+      continue;
+    }
+    const entry = String(manifest.entry ?? "").replace(/^\.?\//, "");
+    out.push({
+      id: String(manifest.id ?? loaded.manifest.id),
+      dir: loaded.dir,
+      manifest,
+      entryUrl: `/mods/${manifest.id}/${entry}`
+    });
+  }
+  return out;
+}
+
 function buildContext(data: {
   id: string;
   name?: string;
@@ -212,33 +243,21 @@ function invokeLegacyModule(action: string, data: {
   name?: string;
   requirement?: string;
 }): Promise<unknown> {
-  const found = loadModules(moduleRoots()).find(
-    (item) =>
-      item.manifest.kind === "platform-flow" &&
-      (item.manifest.params as Record<string, unknown> | undefined)?.action === action
-  );
-  if (!found) {
-    throw new Error(`未找到流程模组: ${action}`);
+  const context = buildContext(data);
+  if (action === "create") {
+    return Promise.resolve(legacyFlows.create(context as never));
   }
-  const mod = require(found.entry) as { run?: (ctx: Record<string, unknown>) => unknown };
-  if (typeof mod.run !== "function") {
-    throw new Error(`流程模组缺少 run(): ${found.manifest.id}`);
+  if (action === "run") {
+    return Promise.resolve(legacyFlows.run(context as never));
   }
-  return Promise.resolve(mod.run(buildContext(data)));
+  if (action === "ship") {
+    return Promise.resolve(legacyFlows.ship(context as never));
+  }
+  throw new Error(`未找到流程模组: ${action}`);
 }
 
 export function flowRoute(action: string): string | null {
-  const found = loadModules(moduleRoots()).find((item) => {
-    if (item.manifest.kind !== "platform-flow") {
-      return false;
-    }
-    const params = item.manifest.params as Record<string, unknown> | undefined;
-    return params?.action === action && typeof params?.route === "string";
-  });
-  if (!found) {
-    return null;
-  }
-  return String((found.manifest.params as Record<string, unknown>).route);
+  return legacyFlows.routeFor(action);
 }
 
 function recordCreateError(projectId: string | null, message: string): void {
@@ -360,6 +379,7 @@ export async function health(): Promise<HealthResponse> {
     ok: true,
     versions: { node: process.version, daemon: "0.1.0", protocol: GM_PROTOCOL_VERSION },
     hermes: await probeHermes(),
+    agent: detectAgent(),
     tcb: { available: Boolean(process.env.GM_TCB_ENTRY), loggedIn: false }
   };
   healthCache = { at: Date.now(), value };

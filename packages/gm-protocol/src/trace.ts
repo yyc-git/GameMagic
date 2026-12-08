@@ -45,6 +45,8 @@ export interface AiTrace {
 
 export type PlatformStep = StageSegment;
 
+// Tool names differ across agents. Keep the platform vocabulary broad and
+// fall back to `analyze/low` for anything unknown so no information is lost.
 const OBSERVE_TOOLS = new Set([
   "read",
   "list",
@@ -52,7 +54,18 @@ const OBSERVE_TOOLS = new Set([
   "grep",
   "search",
   "ls",
-  "cat"
+  "cat",
+  "read_file",
+  "read_many_files",
+  "search_files",
+  "list_directory",
+  "list_files",
+  "view",
+  "open",
+  "head",
+  "tail",
+  "stat",
+  "find"
 ]);
 
 const EDIT_TOOLS = new Set([
@@ -62,10 +75,33 @@ const EDIT_TOOLS = new Set([
   "mkdir",
   "rm",
   "mv",
-  "cp"
+  "cp",
+  "patch",
+  "write_file",
+  "edit_file",
+  "create_file",
+  "delete_file",
+  "move_file",
+  "copy_file",
+  "replace"
 ]);
 
-const VERIFY_TOOLS = new Set(["run", "exec", "test", "build", "lint", "check", "tsc"]);
+const VERIFY_TOOLS = new Set([
+  "run",
+  "exec",
+  "test",
+  "build",
+  "lint",
+  "check",
+  "tsc",
+  "shell",
+  "bash",
+  "run_command",
+  "execute",
+  "exec_command",
+  "command",
+  "verify"
+]);
 
 function asString(value: unknown): string {
   return typeof value === "string" ? value : "";
@@ -202,6 +238,12 @@ export function normalizeTrace(messages: RawMessage[]): AiTrace {
       const decided = stageForTools(names);
       stage = decided.stage;
       confidence = decided.confidence;
+      const lowerNames = names.map((name) => name.toLowerCase());
+      const onlyObserve = lowerNames.every((name) => OBSERVE_TOOLS.has(name));
+      if (hasEdited && onlyObserve) {
+        stage = "verify";
+        confidence = "high";
+      }
       raw.push({
         role: message.role,
         kind: "tool_call",

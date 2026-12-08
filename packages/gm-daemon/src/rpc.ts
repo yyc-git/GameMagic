@@ -1,8 +1,7 @@
-import { spawnSync } from "node:child_process";
 import * as fs from "node:fs";
 import type { IncomingMessage, ServerResponse } from "node:http";
 import * as path from "node:path";
-import type { ErrorCode, Health, HermesStatus, TaskState } from "gm-protocol";
+import type { ErrorCode, Health, TaskState } from "gm-protocol";
 import { GM_PROTOCOL_VERSION, RPC, RPC_METHODS } from "gm-protocol";
 import {
   advance as kernelAdvance,
@@ -22,6 +21,10 @@ import { resolveRef } from "./paths";
 import { procExec, procKill, procLogs, procPoll, procSpawn } from "./proc";
 import { workApply, workCreate, workDiff, workDiscard, workList } from "./work";
 import { emitEvent, storeFor } from "./core";
+import { hermesMessages, hermesRun, hermesSessions, hermesStatus } from "./hermes";
+import { resolveTcbEntry, tcbEnsure, tcbStatus } from "./tcb";
+import { detectAgent, provisionDescriptor } from "../../gm-agent/src/index";
+import { cageAndApply } from "./cage";
 
 const MAX_BODY_BYTES = 1024 * 1024;
 
@@ -306,41 +309,22 @@ function stateEventsList(params: any): unknown {
 
 // sys.*
 
-function probeHermes(): HermesStatus {
-  const result = spawnSync("hermes", ["--version"], {
-    encoding: "utf8",
-    timeout: 3000,
-    windowsHide: true
-  });
-  if (result.error || result.status !== 0) {
-    return { available: false, version: "" };
-  }
-  const output = `${result.stdout || ""}${result.stderr || ""}`.trim();
-  const match = /(\d+\.\d+\.\d+)/.exec(output);
-  return { available: true, version: match ? match[1] : output.split(/\r?\n/)[0] || "" };
-}
-
-function probeTcb(): boolean {
-  const result = spawnSync("tcb", ["--version"], {
-    encoding: "utf8",
-    timeout: 3000,
-    windowsHide: true
-  });
-  return !result.error && result.status === 0;
-}
-
 function sysHealth(): Health {
+  // Keep health fast: availability only. Login state is queried on demand via
+  // auth.tcb.status (which may shell out to the tcb CLI).
+  const entry = resolveTcbEntry();
   return {
     ok: true,
-    versions: { node: process.version, daemon: "0.1.0", protocol: GM_PROTOCOL_VERSION },
-    hermes: probeHermes(),
-    tcb: { available: probeTcb(), loggedIn: false }
+    versions: { node: process.version, daemon: "0.2.0", protocol: GM_PROTOCOL_VERSION },
+    hermes: hermesStatus(),
+    agent: detectAgent(),
+    tcb: { available: Boolean(entry), loggedIn: false, entry: entry ?? undefined }
   };
 }
 
 // dispatch
 
-async function dispatch(method: string, params: any): Promise<unknown> {
+export async function dispatch(method: string, params: any): Promise<unknown> {
   switch (method) {
     case RPC.fs.stat:
       return fsStat(params);
@@ -396,16 +380,24 @@ async function dispatch(method: string, params: any): Promise<unknown> {
       return workDiscard(params);
     case RPC.work.list:
       return workList(params);
+    case RPC.work.cageApply:
+      return cageAndApply(params);
     case RPC.hermes.status:
+      return hermesStatus();
     case RPC.hermes.run:
+      return hermesRun(params);
     case RPC.hermes.sessions:
+      return hermesSessions(params);
     case RPC.hermes.messages:
-      return fail("E_HERMES_UNAVAILABLE", "hermes 原语将在轮 2 实现");
+      return hermesMessages(params);
     case RPC.auth.tcb.status:
+      return tcbStatus();
     case RPC.auth.tcb.ensure:
-      return fail("E_INTERNAL", "auth.tcb 原语将在轮 2 实现");
+      return tcbEnsure(params);
     case RPC.sys.health:
       return sysHealth();
+    case RPC.sys.agentProvision:
+      return provisionDescriptor();
     case RPC.sys.describe:
       return { protocolVersion: GM_PROTOCOL_VERSION, methods: [...RPC_METHODS] };
     default:

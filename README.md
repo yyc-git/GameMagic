@@ -29,13 +29,57 @@ yarn start         # 启动 daemon: http://127.0.0.1:43100
 验收脚本：
 
 ```bash
-node scripts/verify-skeleton.mjs
-node scripts/verify-flow.mjs
-node scripts/verify-kernel-boundary.mjs
-node scripts/verify-e2e.mjs
+yarn verify:skeleton
+yarn verify:flow
+yarn verify:boundary
+yarn verify:e2e
+yarn spec:sanity
 yarn test
 yarn typecheck
 ```
+
+## V0.2：Agent 笼子 / MCP / 便携版
+
+### 七道检测（D38）
+
+agent 的输出只能是 `Patch`（整文件写入）。平台依次执行：
+**①结构 → ②范围 → ③机制 → ④依赖 → ⑤类型 → ⑥运行 → ⑦测试**。
+前四道是纯机器判定；⑤–⑦在隔离副本上真跑（真 `tsc`、真浏览器/静态服务、真测试命令）。
+全过才 `work.apply`；任一道不过则停在原地、项目文件不变，事件流记录
+
+- `cage.check { id, name, ok, detail }`（每道一条）
+- `cage.passed` / `cage.blocked`
+- `ai.patch.applied { files, fileCount, checkpointSeq, checks }`
+
+①结构不过会带 `PATCH_EXAMPLE` 重试，最多 3 次。
+
+### 把 daemon 注册为 hermes 的 MCP server（D21）
+
+daemon 在 `POST /mcp` 提供 Streamable HTTP MCP（JSON-RPC 2.0），
+与 `/api/rpc` 共用同一套守卫（`assertWithin` / proc 白名单 / `X-GM-Token`）。
+在 hermes 的 `config.yaml` 里加：
+
+```yaml
+mcp_servers:
+  gamemagic:
+    url: "http://127.0.0.1:43100/mcp"
+```
+
+请求需带 `X-GM-Token`（见 `.gamemagic/runtime/token`）。暴露的安全子集：
+`fs_read` / `fs_list` / `fs_write` / `work_create` / `work_diff` / `work_apply` /
+`state_undo` / `state_redo` / `deploy_run` / `game_run` / `game_stop`。
+
+### agent 分发（D30）与绿色便携版（D22/D23）
+
+- 探测顺序：`GM_HERMES_ENTRY` → PATH → `~/AppData/Local/hermes` → `<repo>/agent/`
+- 版本门槛：`hermes --version` 低于最低版视为不可用；`sys.agent.provision` 返回
+  `{ needDownload, sizeBytes, url, hint }`
+- 下载源走 `GM_AGENT_URL`。V0.2 只做下载器骨架 + sha256 校验 + 解压到 `<repo>/agent/`，
+  **正式源待发布**
+- 使用内置 agent 时 `HERMES_HOME=<repo>/.agent-home/`，绝不写用户目录
+- 便携版：`yarn build:portable`（或 `node scripts/build-portable.ts`）产出
+  `dist-portable/{gamemagic.exe, runtime/node.exe, app/daemon.js, ui/}`
+  自检：`dist-portable/runtime/node.exe dist-portable/app/daemon.js --version`
 
 ## V0.1 Known Limitations
 

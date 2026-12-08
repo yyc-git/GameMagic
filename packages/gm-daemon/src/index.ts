@@ -2,6 +2,12 @@ import { createApp } from "./server";
 import { killChildren } from "./core";
 import { serverPort } from "./config";
 import { ensureToken } from "./token";
+import { GM_PROTOCOL_VERSION } from "gm-protocol";
+
+if (process.argv.includes("--version")) {
+  console.log(`gm-daemon 0.2.0 (protocol ${GM_PROTOCOL_VERSION})`);
+  process.exit(0);
+}
 
 const port = serverPort();
 const server = createApp();
