@@ -1,0 +1,36 @@
+{
+  "schemaVersion": 1,
+  "runId": "20261209-090607-758-gm-smoke-20a8ab",
+  "package": "gamemagic",
+  "scenario": {
+    "sourcePath": "D:\\Github\\GameMagic\\test\\e2e\\scenarios\\gm-smoke.json",
+    "sha256": "addc75dae7e66ecfa519951d00467a1a97ab8c8801a7b4b8e0495af14c131aa6",
+    "copy": "scenario.json"
+  },
+  "url": "http://127.0.0.1:43100/",
+  "startedAt": "2026-12-09T09:06:07.760Z",
+  "endedAt": "2026-12-09T09:07:19.826Z",
+  "status": "failed",
+  "exitCode": 1,
+  "result": {
+    "passed": false,
+    "failedBlock": {
+      "index": 4,
+      "type": "aiAddText",
+      "label": null,
+      "error": "locator.waitFor: Timeout 60000ms exceeded.\nCall log:\n\u001b[2m  - waiting for locator('[data-testid=\"diff-panel\"]') to be visible\u001b[22m\n"
+    },
+    "pageErrors": []
+  },
+  "blocks": {
+    "total": 10,
+    "executed": 4,
+    "failed": 1
+  },
+  "counts": {
+    "logs": 0,
+    "screenshots": 0,
+    "state": 0,
+    "perf": 0
+  }
+}

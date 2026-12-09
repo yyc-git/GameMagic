@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import type {
   DiffFile,
   GmEvent,
@@ -52,6 +52,12 @@ export function NewProjectPanel(props: NewProjectPanelProps): JSX.Element {
   return (
     <section className="panel" data-testid="new-project-panel">
       <h2>新建项目</h2>
+      <div className="subtitle" data-testid="new-project-subtitle">
+        产出直接可用的游戏，不是需要重写的原型
+      </div>
+      <div className="muted" data-testid="new-project-contrast" style={{ marginBottom: 8 }}>
+        与「AI 生成草图」类工具不同，本平台的每次改动都在能力清单内，产物可直接运行与部署
+      </div>
       <div className="stack">
         <input
           type="text"
@@ -343,22 +349,73 @@ export interface AiPanelProps {
   proposal?: CapabilityProposal | null;
   error?: string;
   hint?: string;
+  /** Capability error code from the last match attempt (A5). */
+  classification?: string;
+  /** Number of `[data-gm-ai="added"]` nodes currently in the project (A4). */
+  contextCount?: number;
+  /** Increment to scroll/focus the prompt box from the preview panel (A4). */
+  focusToken?: number;
   onPromptChange(value: string): void;
   onRun(): void;
   onConfirm?(): void;
   onApply(): void;
   onDiscard(): void;
+  /** A5: guided "remove" jumps to a proposal, never straight to apply. */
+  onGuidedRemove?(): void;
 }
 
+const DEFAULT_PROMPT_PLACEHOLDER = "例如：在页面加一句「你好世界」";
+const GUIDED_ADD_PLACEHOLDER = "输入要加的文字，例如：欢迎来到我的世界";
+
 export function AiPanel(props: AiPanelProps): JSX.Element {
-  const { status, stages, files = [], proposal } = props;
+  const { status, stages, proposal } = props;
+  const inputRef = useRef<HTMLTextAreaElement | null>(null);
+  const sectionRef = useRef<HTMLElement | null>(null);
+  const [guidedPlaceholder, setGuidedPlaceholder] = useState("");
+
+  useEffect(() => {
+    if (!props.focusToken) {
+      return;
+    }
+    sectionRef.current?.scrollIntoView?.({ behavior: "smooth", block: "start" });
+    inputRef.current?.focus();
+  }, [props.focusToken]);
+
+  const contextCount = props.contextCount;
+  const contextText =
+    typeof contextCount === "number"
+      ? contextCount === 0
+        ? "当前页面还没有增加的说明文字"
+        : `当前页面已有 ${contextCount} 段说明文字（可继续增加，或删除已增加的）`
+      : "";
+  const placeholder =
+    guidedPlaceholder ||
+    (typeof contextCount === "number" && contextCount > 0
+      ? "输入要加的文字，例如：欢迎来到我的世界（或删除已增加的）"
+      : typeof contextCount === "number"
+        ? "输入要加的文字，例如：欢迎来到我的世界"
+        : DEFAULT_PROMPT_PLACEHOLDER);
+  const unmatched = props.classification === "E_CAPABILITY_UNMATCHED";
+  const canRemove = (contextCount ?? 0) > 0;
+
+  function guideAdd(): void {
+    setGuidedPlaceholder(GUIDED_ADD_PLACEHOLDER);
+    inputRef.current?.focus();
+  }
+
   return (
-    <section className="panel" data-testid="ai-panel">
+    <section className="panel" data-testid="ai-panel" ref={sectionRef}>
       <h2>功能流程</h2>
+      {typeof contextCount === "number" && (
+        <div className="muted" data-testid="edit-context" data-context-count={contextCount}>
+          {contextText}
+        </div>
+      )}
       <div className="stack">
         <textarea
+          ref={inputRef}
           rows={3}
-          placeholder="例如：在页面加一句「你好世界」"
+          placeholder={placeholder}
           value={props.prompt}
           onChange={(event) => props.onPromptChange(event.target.value)}
         />
@@ -368,6 +425,27 @@ export function AiPanel(props: AiPanelProps): JSX.Element {
       </div>
       {status === "matching" && <div className="notice">正在匹配能力…</div>}
       {status === "running" && <div className="notice">正在按模板生成改动…</div>}
+      {unmatched && (
+        <div className="guide" data-testid="capability-guide">
+          <div className="guide-title">这个需求还做不到。你可以这样做：</div>
+          <div className="stack">
+            <button type="button" data-guide="add" onClick={() => guideAdd()}>
+              ➕ 增加一段说明文字
+            </button>
+            <button
+              type="button"
+              className="secondary"
+              data-guide="remove"
+              disabled={!canRemove}
+              onClick={() => props.onGuidedRemove?.()}
+            >
+              ➖ 删除已增加的文字
+            </button>
+          </div>
+          {!canRemove && <div className="muted">当前页面没有可删除的说明文字</div>}
+          <div className="muted">当前只支持以上两项。</div>
+        </div>
+      )}
       {props.error && <ErrorBanner message={props.error} hint={props.hint} />}
       {proposal && (status === "proposed" || status === "ready" || status === "applied") && (
         <div className="proposal" data-testid="capability-proposal">
@@ -388,29 +466,93 @@ export function AiPanel(props: AiPanelProps): JSX.Element {
           )}
         </div>
       )}
+      {/* A3 收口修正：diff 必须始终可见 —— 用户要能看见改了什么才能判断是否应用。
+          「不阻塞」只意味着提交期间预览可操作，不意味着跳过 diff 确认。 */}
+      {props.files && props.files.length > 0 && (
+        <DiffPanel
+          files={props.files}
+          busy={props.busy}
+          onApply={() => props.onApply()}
+          onDiscard={() => props.onDiscard()}
+        />
+      )}
       <div className="muted" style={{ marginTop: 8 }}>
         流程进度（{stages.map((segment) => humanizeStage({ stage: segment.stage }).label).join(" → ") || "无"}）
       </div>
       <StageList stages={stages} />
-      {status === "ready" && files.length > 0 && (
-        <DiffPanel files={files} busy={props.busy} onApply={() => props.onApply()} onDiscard={() => props.onDiscard()} />
+      {status === "ready" && (
+        <div className="notice" data-testid="version-ready-hint">
+          新版本已就绪，请在「运行预览」里决定是否切换
+        </div>
       )}
       {status === "applied" && <div className="notice">改动已应用，点「运行」查看效果</div>}
     </section>
   );
 }
 
-export function RunPreview({ url }: { url: string }): JSX.Element {
+export interface RunPreviewProps {
+  url: string;
+  /** A3: a new version is being prepared in a work copy; preview stays live. */
+  applying?: boolean;
+  /** A3: a prepared version is waiting for the user's explicit decision. */
+  pendingVersion?: boolean;
+  /** A3: the user kept the current version; the copy stays switchable. */
+  keptVersion?: boolean;
+  onEditHere?(): void;
+  onSwitchVersion?(): void;
+  onKeepVersion?(): void;
+  onDiscardVersion?(): void;
+}
+
+export function RunPreview(props: RunPreviewProps): JSX.Element {
   return (
     <section className="panel" data-testid="run-preview">
       <h2>运行预览</h2>
-      {!url && <div className="muted">点击项目上的「运行」后在这里预览</div>}
-      {url && (
+      <div className="row" style={{ marginBottom: 8 }}>
+        <button type="button" className="secondary" data-testid="edit-here" onClick={() => props.onEditHere?.()}>
+          在这里改
+        </button>
+      </div>
+      {!props.url && <div className="muted">点击项目上的「运行」后在这里预览</div>}
+      {props.applying && (
+        <div className="notice" data-testid="preview-still-live">
+          正在准备新版本，当前版本仍可试玩
+        </div>
+      )}
+      {props.url && (
         <div className="stack">
-          <a href={url} target="_blank" rel="noreferrer">
+          <a href={props.url} target="_blank" rel="noreferrer">
             打开新窗口
           </a>
-          <iframe src={url} title="运行预览" />
+          <iframe src={props.url} title="运行预览" data-testid="preview-iframe" />
+        </div>
+      )}
+      {props.pendingVersion && (
+        <div className="version-ready" data-testid="version-ready">
+          <div className="version-ready-title">
+            {props.keptVersion ? "已保留当前版本（新版本仍在副本中）" : "新版本已就绪"}
+          </div>
+          <div className="row">
+            <button type="button" data-testid="switch-version" onClick={() => props.onSwitchVersion?.()}>
+              切换到新版本
+            </button>
+            <button
+              type="button"
+              className="secondary"
+              data-testid="keep-version"
+              onClick={() => props.onKeepVersion?.()}
+            >
+              保留当前版本
+            </button>
+            <button
+              type="button"
+              className="secondary"
+              data-testid="discard-version"
+              onClick={() => props.onDiscardVersion?.()}
+            >
+              丢弃
+            </button>
+          </div>
         </div>
       )}
     </section>

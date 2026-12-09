@@ -357,3 +357,37 @@ iframe {
   overflow: auto;
   margin-top: 8px;
 }
+
+/* V0.2b step 4: A3/A4/A5 */
+.subtitle {
+  color: #d7e3ff;
+  font-size: 13px;
+  margin-bottom: 4px;
+}
+
+.guide {
+  margin-top: 10px;
+  padding: 10px;
+  border: 1px solid #2a2f3a;
+  border-radius: 8px;
+  background: #14171d;
+}
+
+.guide-title {
+  margin-bottom: 8px;
+  color: #f0b37e;
+}
+
+.version-ready {
+  margin-top: 10px;
+  padding: 10px;
+  border: 1px solid #2b6cf6;
+  border-radius: 8px;
+  background: #1b2230;
+}
+
+.version-ready-title {
+  margin-bottom: 8px;
+  color: #62d26f;
+  font-weight: 600;
+}

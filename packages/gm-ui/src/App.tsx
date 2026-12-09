@@ -54,6 +54,13 @@ function summaryFromStatuses(statuses: ModStatus[]): ModSummary[] {
 const ERROR_CODE_RE =
   /\b(E_[A-Z_]+|hermes_missing|timeout|nonzero_exit|no_session|empty_messages|path_escape|no_changes)\b/;
 
+const ADDED_NODE_RE = /data-gm-ai\s*=\s*["']added["']/g;
+
+/** Count `[data-gm-ai="added"]` markers in the current project's index.html (A4). */
+export function countAddedNodes(html: string): number {
+  return (html.match(ADDED_NODE_RE) ?? []).length;
+}
+
 /** Never surface a raw internal error code in the main UI (solution §13.4). */
 function readableError(message: string, classification?: string): string {
   const code = (classification ?? "").trim() || ERROR_CODE_RE.exec(message)?.[1] || "";
@@ -91,6 +98,11 @@ export function App(): JSX.Element {
   const [diffFiles, setDiffFiles] = useState<DiffFile[]>([]);
   const [aiRunId, setAiRunId] = useState("");
   const [proposal, setProposal] = useState<CapabilityProposal | null>(null);
+  const [aiClassification, setAiClassification] = useState("");
+  const [addedCount, setAddedCount] = useState<number | undefined>(undefined);
+  const [editFocusToken, setEditFocusToken] = useState(0);
+  const [pendingVersion, setPendingVersion] = useState(false);
+  const [keptVersion, setKeptVersion] = useState(false);
 
   const hostRef = useRef<ModHost | null>(null);
   const selectedRef = useRef("");
@@ -139,6 +151,21 @@ export function App(): JSX.Element {
       setEvents(await listEvents(id));
     } catch (err) {
       setError(readableError(err instanceof Error ? err.message : String(err)));
+    }
+  }
+
+  async function refreshAddedCount(id: string): Promise<void> {
+    if (!id) {
+      setAddedCount(undefined);
+      return;
+    }
+    try {
+      const file = await rpc<{ content: string }>(RPC.fs.read, {
+        ref: { root: "project", projectId: id, path: "index.html" }
+      });
+      setAddedCount(countAddedNodes(file.content));
+    } catch {
+      setAddedCount(undefined);
     }
   }
 
@@ -226,7 +253,12 @@ export function App(): JSX.Element {
     setStages([]);
     setDiffFiles([]);
     setProposal(null);
+    setAiClassification("");
+    setPendingVersion(false);
+    setKeptVersion(false);
+    setEditFocusToken(0);
     await loadProject(id);
+    await refreshAddedCount(id);
   }
 
   async function createProject(): Promise<void> {
@@ -256,7 +288,7 @@ export function App(): JSX.Element {
     return projects.find((project) => project.id === id);
   }
 
-  async function runProject(id: string): Promise<void> {
+  async function runProject(id: string, bust = false): Promise<void> {
     setBusy(true);
     setError("");
     setHint("");
@@ -268,7 +300,7 @@ export function App(): JSX.Element {
         makeContext(project)
       );
       if (result?.url) {
-        setRunUrl(result.url);
+        setRunUrl(bust ? `${result.url}${result.url.includes("?") ? "&" : "?"}v=${Date.now()}` : result.url);
         setNotice(`运行中: ${result.url}`);
       }
     } catch (err) {
@@ -342,7 +374,7 @@ export function App(): JSX.Element {
     }
   }
 
-  async function aiRun(): Promise<void> {
+  async function aiRun(promptOverride?: string): Promise<void> {
     if (!selectedId) {
       return;
     }
@@ -350,14 +382,21 @@ export function App(): JSX.Element {
       return;
     }
     aiRunGuard.current = true;
+    const effectivePrompt = promptOverride ?? prompt;
+    if (promptOverride !== undefined) {
+      setPrompt(promptOverride);
+    }
     setBusy(true);
     setError("");
     setHint("");
     setAiStatus("matching");
+    setAiClassification("");
     setProposal(null);
     setStages([]);
     setDiffFiles([]);
     setAiRunId("");
+    setPendingVersion(false);
+    setKeptVersion(false);
     try {
       const project = projectById(selectedId) ?? { id: selectedId, name: selectedId, createdAt: "" };
       const result = await hostRef.current?.invoke<{
@@ -366,13 +405,14 @@ export function App(): JSX.Element {
         error?: string;
         hint?: string;
         classification?: string;
-      }>("flow-ai-edit", "run", makeContext(project), prompt);
+      }>("flow-ai-edit", "run", makeContext(project), effectivePrompt);
       if (result?.ok && result.proposal) {
         setProposal(result.proposal);
         setAiStatus("proposed");
         setNotice(`已匹配能力：${result.proposal.name}`);
       } else {
         setAiStatus("error");
+        setAiClassification(result?.classification ?? "");
         setError(readableError(result?.error ?? "未能匹配到可执行的能力", result?.classification));
         setHint(result?.hint ?? "");
       }
@@ -394,6 +434,8 @@ export function App(): JSX.Element {
     setError("");
     setHint("");
     setAiStatus("running");
+    setPendingVersion(false);
+    setKeptVersion(false);
     try {
       const project = projectById(selectedId) ?? { id: selectedId, name: selectedId, createdAt: "" };
       const result = await hostRef.current?.invoke<{
@@ -408,9 +450,11 @@ export function App(): JSX.Element {
       setDiffFiles(result?.diff?.files ?? []);
       if (result?.ok) {
         setAiStatus("ready");
-        setNotice("已生成改动，请审阅后应用");
+        setPendingVersion(true);
+        setNotice("新版本已就绪，请在预览面板决定是否切换");
       } else {
         setAiStatus("error");
+        setAiClassification(result?.classification ?? "");
         setError(readableError(result?.error ?? "生成改动失败", result?.classification));
         setHint(result?.hint ?? "");
       }
@@ -423,7 +467,12 @@ export function App(): JSX.Element {
     }
   }
 
-  async function aiApply(): Promise<void> {
+  /**
+   * A3: applying the prepared work copy is the only path that loads new
+   * content, and it happens only after the user explicitly clicks switch.
+   * If it fails we keep the old preview untouched and surface the reason.
+   */
+  async function aiSwitchVersion(): Promise<void> {
     if (!selectedId || !aiRunId) {
       return;
     }
@@ -431,17 +480,47 @@ export function App(): JSX.Element {
     setError("");
     try {
       const project = projectById(selectedId) ?? { id: selectedId, name: selectedId, createdAt: "" };
-      await hostRef.current?.invoke("flow-ai-edit", "apply", makeContext(project), aiRunId);
+      const applied = await hostRef.current?.invoke<{ ok: boolean; blockedAt?: number }>(
+        "flow-ai-edit",
+        "apply",
+        makeContext(project),
+        aiRunId
+      );
+      if (applied && applied.ok === false) {
+        throw new Error(
+          applied.blockedAt ? `切换失败：改动被第 ${applied.blockedAt} 道检查拦下` : "切换失败"
+        );
+      }
       setAiStatus("applied");
       setDiffFiles([]);
-      setNotice("改动已应用");
+      setPendingVersion(false);
+      setKeptVersion(false);
+      setNotice("已切换到新版本");
       await loadProject(selectedId);
       await refreshProjects();
+      await refreshAddedCount(selectedId);
+      await runProject(selectedId, true);
     } catch (err) {
       setError(readableError(err instanceof Error ? err.message : String(err)));
     } finally {
       setBusy(false);
     }
+  }
+
+  /** A3: keep the old preview; the prepared copy stays available for later. */
+  function aiKeepVersion(): void {
+    setKeptVersion(true);
+    setNotice("已保留当前版本，新版本仍留在副本中");
+  }
+
+  /** A4: jump from the preview into the edit flow with current-page context. */
+  function editHere(): void {
+    setEditFocusToken((value) => value + 1);
+  }
+
+  /** A5: guided remove only asks for a proposal; it never applies directly. */
+  function guidedRemove(): void {
+    void aiRun("删除已增加的文字");
   }
 
   async function aiDiscard(): Promise<void> {
@@ -456,6 +535,8 @@ export function App(): JSX.Element {
       setDiffFiles([]);
       setStages([]);
       setProposal(null);
+      setPendingVersion(false);
+      setKeptVersion(false);
       setNotice("已丢弃副本");
     } catch (err) {
       setError(readableError(err instanceof Error ? err.message : String(err)));
@@ -517,15 +598,28 @@ export function App(): JSX.Element {
           proposal={proposal}
           error={aiStatus === "error" ? error : undefined}
           hint={hint}
+          classification={aiClassification}
+          contextCount={selectedId ? addedCount : undefined}
+          focusToken={editFocusToken}
           onPromptChange={setPrompt}
           onRun={() => void aiRun()}
           onConfirm={() => void aiConfirm()}
-          onApply={() => void aiApply()}
+          onApply={() => void aiSwitchVersion()}
           onDiscard={() => void aiDiscard()}
+          onGuidedRemove={() => guidedRemove()}
         />
       </section>
 
-      <RunPreview url={runUrl} />
+      <RunPreview
+        url={runUrl}
+        applying={aiStatus === "running"}
+        pendingVersion={pendingVersion}
+        keptVersion={keptVersion}
+        onEditHere={() => editHere()}
+        onSwitchVersion={() => void aiSwitchVersion()}
+        onKeepVersion={() => aiKeepVersion()}
+        onDiscardVersion={() => void aiDiscard()}
+      />
     </AppShell>
   );
 }

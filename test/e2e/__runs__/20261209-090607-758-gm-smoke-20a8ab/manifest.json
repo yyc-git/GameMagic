@@ -1,0 +1,18 @@
+{
+  "schemaVersion": 1,
+  "runId": "20261209-090607-758-gm-smoke-20a8ab",
+  "generatedAt": "2026-12-09T09:07:19.826Z",
+  "counts": {
+    "logs": 0,
+    "screenshots": 0,
+    "state": 0,
+    "perf": 0
+  },
+  "artifacts": [
+    {
+      "path": "scenario.json",
+      "bytes": 913,
+      "sha256": "addc75dae7e66ecfa519951d00467a1a97ab8c8801a7b4b8e0495af14c131aa6"
+    }
+  ]
+}

@@ -1,0 +1,36 @@
+{
+  "schemaVersion": 1,
+  "runId": "20261209-090433-658-gm-smoke-355b01",
+  "package": "gamemagic",
+  "scenario": {
+    "sourcePath": "D:\\Github\\GameMagic\\test\\e2e\\scenarios\\gm-smoke.json",
+    "sha256": "addc75dae7e66ecfa519951d00467a1a97ab8c8801a7b4b8e0495af14c131aa6",
+    "copy": "scenario.json"
+  },
+  "url": null,
+  "startedAt": "2026-12-09T09:04:33.660Z",
+  "endedAt": "2026-12-09T09:04:34.146Z",
+  "status": "failed",
+  "exitCode": 1,
+  "result": {
+    "passed": false,
+    "failedBlock": {
+      "index": 1,
+      "type": "browser",
+      "label": null,
+      "error": "helpers.tempUserDataDir is not a function"
+    },
+    "pageErrors": []
+  },
+  "blocks": {
+    "total": 10,
+    "executed": 1,
+    "failed": 1
+  },
+  "counts": {
+    "logs": 0,
+    "screenshots": 0,
+    "state": 0,
+    "perf": 0
+  }
+}
