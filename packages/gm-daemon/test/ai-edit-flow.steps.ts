@@ -5,7 +5,7 @@ import { defineFeature, loadFeature } from "jest-cucumber";
 import { normalizeTrace, RPC, type CageCheck, type RawMessage } from "gm-protocol";
 import { run as newGameRun } from "../../../platform-modules/flow-new-game/src/index";
 import { run as runGameRun } from "../../../platform-modules/flow-run-game/src/index";
-import { apply as aiEditApply } from "../../../platform-modules/flow-ai-edit/src/index";
+import { apply as aiEditApply, run as aiEditRun } from "../../../platform-modules/flow-ai-edit/src/index";
 import { workApply } from "../src/work";
 import { createHermesStub, clearHermesEnv, type HermesStub } from "./hermes-stub";
 import { makeContext, startTestDaemon, type TestDaemon } from "./helpers";
@@ -602,6 +602,77 @@ defineFeature(feature, (test) => {
 
     and(/^真项目文件不应发生变化$/, () => {
       expect(hash(path.join(projectDir(), "index.html"))).toBe(before);
+    });
+  });
+
+  // 实现补充（bug 修复 2026-12-09）：一次 AI 改进里 flow 与 hermes 曾双建副本，
+  // 导致 hermes.run 必然报 E_CONFLICT「副本已存在」。这两条锁死该行为。
+  test("一次 AI 改进不重复创建副本", ({ given, when, then, and }) => {
+    background(given);
+    let thrown = "";
+    let runId = "";
+
+    given(/^项目 "([^"]+)" 已存在且 hermes stub 可用$/, async (id: string) => {
+      await newGameRun(makeContext(api, { id, name: id, requirement: "做一个方块跳跃游戏" }));
+      stub = createHermesStub("full");
+    });
+
+    when(/^调用 flow-ai-edit 的 run 一次$/, async () => {
+      try {
+        const result = await aiEditRun(
+          makeContext(api, { id: "demo", name: "demo", requirement: "做一个方块跳跃游戏" }),
+          "把标题改成测试标题"
+        );
+        runId = result.runId;
+      } catch (err) {
+        thrown = err instanceof Error ? err.message : String(err);
+      }
+    });
+
+    then(/^不应报"副本已存在"$/, () => {
+      expect(thrown).not.toContain("副本已存在");
+    });
+
+    and(/^应返回本次的 runId$/, () => {
+      expect(thrown).toBe("");
+      expect(runId.length).toBeGreaterThan(0);
+    });
+  });
+
+  test("连续两次 AI 改进各自独立建副本", ({ given, when, then, and }) => {
+    background(given);
+    const throwns: string[] = [];
+    const runIds: string[] = [];
+
+    given(/^项目 "([^"]+)" 已存在且 hermes stub 可用$/, async (id: string) => {
+      await newGameRun(makeContext(api, { id, name: id, requirement: "做一个方块跳跃游戏" }));
+      stub = createHermesStub("full");
+    });
+
+    when(/^连续调用 flow-ai-edit 的 run 两次$/, async () => {
+      for (const prompt of ["第一次改进", "第二次改进"]) {
+        try {
+          const result = await aiEditRun(
+            makeContext(api, { id: "demo", name: "demo", requirement: "做一个方块跳跃游戏" }),
+            prompt
+          );
+          runIds.push(result.runId);
+          throwns.push("");
+        } catch (err) {
+          throwns.push(err instanceof Error ? err.message : String(err));
+        }
+      }
+    });
+
+    then(/^两次都不应报"副本已存在"$/, () => {
+      for (const t of throwns) {
+        expect(t).not.toContain("副本已存在");
+      }
+    });
+
+    and(/^两次返回的 runId 应不同$/, () => {
+      expect(runIds.length).toBe(2);
+      expect(runIds[0]).not.toBe(runIds[1]);
     });
   });
 });

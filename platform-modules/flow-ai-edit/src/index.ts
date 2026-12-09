@@ -34,15 +34,16 @@ export interface AiEditResult {
 
 export async function run(ctx: ModContext, prompt: string): Promise<AiEditResult> {
   const projectId = ctx.project.id;
-  const created = await ctx.rpc.call<{ runId: string }>(RPC.work.create, { projectId });
-  const runId = created.runId;
-  await ctx.append("ai.run.started", { runId, prompt });
 
+  // 副本由 hermes.run 统一创建（只有它需要 workDir 作为 cwd）。
+  // 这里绝不能先建一次：hermes 内部会用同一个 runId 再建，撞上刚建的目录，
+  // 必然报 E_CONFLICT「副本已存在」（2026-12-09 M 阶段实测必现）。
   const result = await ctx.rpc.call<HermesRunResult>(RPC.hermes.run, {
     projectId,
-    prompt,
-    runId
+    prompt
   });
+  const runId = result.runId;
+  await ctx.append("ai.run.started", { runId, prompt });
 
   if (result.classification && FATAL.includes(result.classification)) {
     await ctx.append("ai.run.failed", { runId, reason: result.classification });

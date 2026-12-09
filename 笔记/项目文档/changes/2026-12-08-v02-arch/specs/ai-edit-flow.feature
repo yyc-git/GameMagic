@@ -109,3 +109,17 @@ Feature: hermes 副本编辑到 patch 应用
     When 直接调用 work.apply 且 checks 为空
     Then 应返回 E_CAGE_REQUIRED
     And 真项目文件不应发生变化
+
+  # 实现补充（bug 修复 2026-12-09：一次 AI 改进只允许建一份副本）
+  Scenario: 一次 AI 改进不重复创建副本
+    Given 项目 "demo" 已存在且 hermes stub 可用
+    When 调用 flow-ai-edit 的 run 一次
+    Then 不应报"副本已存在"
+    And 应返回本次的 runId
+
+  # 实现补充（bug 修复 2026-12-09：连续两次互不冲突）
+  Scenario: 连续两次 AI 改进各自独立建副本
+    Given 项目 "demo" 已存在且 hermes stub 可用
+    When 连续调用 flow-ai-edit 的 run 两次
+    Then 两次都不应报"副本已存在"
+    And 两次返回的 runId 应不同
