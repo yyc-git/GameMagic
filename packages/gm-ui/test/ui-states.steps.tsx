@@ -1,15 +1,18 @@
 ﻿import * as fs from "node:fs";
 import * as path from "node:path";
+import { useState } from "react";
 import { fireEvent, render, screen } from "@testing-library/react";
 import { defineFeature, loadFeature } from "jest-cucumber";
-import type { DiffFile, ProjectSummary, StageSegment } from "gm-protocol";
+import type { DiffFile, GmEvent, ProjectSummary, StageSegment } from "gm-protocol";
 import {
   AiPanel,
   AppShell,
   DiffPanel,
   ErrorBanner,
   LoadingState,
+  NewProjectPanel,
   OperationBar,
+  ProjectDetailPanel,
   ProjectListPanel,
   StageSegmentView
 } from "../src/components";
@@ -79,6 +82,70 @@ const diffFiles: DiffFile[] = [
     sizeOld: 60,
     sizeNew: 64
   }
+];
+
+function flowEvent(
+  seq: number,
+  type: GmEvent["type"],
+  payload: Record<string, unknown> = {}
+): GmEvent {
+  return {
+    seq,
+    v: 1,
+    ts: "2026-01-01T00:00:00.000Z",
+    actor: "test",
+    type,
+    payload
+  };
+}
+
+const flowEvents: GmEvent[] = [
+  flowEvent(1, "task.started", { flow: "new", steps: ["create-dir"] }),
+  flowEvent(2, "step.done", { step: "create-dir" }),
+  flowEvent(3, "step.done", { step: "copy-template" }),
+  flowEvent(4, "step.done", { step: "snapshot-init" }),
+  flowEvent(5, "step.done", { step: "replace-requirement" }),
+  flowEvent(6, "step.done", { step: "init-meta" }),
+  flowEvent(7, "step.done", { step: "snapshot" }),
+  flowEvent(8, "project.created", { name: "demo" }),
+  flowEvent(9, "task.done", {}),
+  flowEvent(10, "ai.run.started", { runId: "r1" }),
+  flowEvent(11, "ai.patch.ready", { runId: "r1", files: ["index.html"] }),
+  ...[1, 2, 3, 4, 5, 6, 7].map((id) =>
+    flowEvent(11 + id, "cage.check", {
+      id,
+      key: `cage.check.${id}`,
+      name: ["", "结构", "范围", "机制", "依赖", "类型", "运行", "测试"][id],
+      ok: true,
+      skipped: false,
+      detail: "internal-only-detail"
+    })
+  ),
+  flowEvent(19, "cage.passed", { checks: [] }),
+  flowEvent(20, "ai.patch.applied", { files: ["index.html"], fileCount: 1 })
+];
+
+const expectedFlowSequence = [
+  "正在开始…",
+  "正在创建安全副本…",
+  "正在准备项目文件…",
+  "正在记录可撤销点…",
+  "正在写入项目信息…",
+  "正在初始化项目…",
+  "正在记录可撤销点…",
+  "项目已创建",
+  "已完成",
+  "AI 正在按模板修改页面…",
+  "已生成改动，等待确认",
+  "检查 1/7：结构 ✓",
+  "检查 2/7：范围 ✓",
+  "检查 3/7：机制 ✓",
+  "检查 4/7：依赖 ✓",
+  "检查 5/7：类型 ✓",
+  "检查 6/7：运行 ✓",
+  "检查 7/7：测试 ✓",
+  "安全检查全部通过",
+  "已应用到项目"
 ];
 
 function jsdomEnvironment(given: any): void {
@@ -337,6 +404,172 @@ defineFeature(feature, (test) => {
       const snap = fs.readFileSync(path.join(dir, "ui-states.test.tsx.snap"), "utf8");
       expect(snap).toContain("loading-state");
       expect(snap).toContain("diff-panel");
+    });
+  });
+
+  test("流程主面板只显示加工后的中文文案序列", ({ given, when, then, and }) => {
+    let view: ReturnType<typeof render>;
+    jsdomEnvironment(given);
+
+    given(/^一组覆盖创建与 AI 应用的事件$/, () => {
+      expect(flowEvents.length).toBeGreaterThan(0);
+    });
+
+    when(/^渲染项目详情面板$/, () => {
+      view = render(
+        <ProjectDetailPanel
+          task={undefined}
+          events={flowEvents}
+          onUndo={() => undefined}
+          onRedo={() => undefined}
+        />
+      );
+    });
+
+    then(/^flow-label 序列应为预期中文文案$/, () => {
+      const labels = Array.from(view.container.querySelectorAll(".flow-label")).map(
+        (node) => node.textContent
+      );
+      expect(labels).toEqual(expectedFlowSequence);
+    });
+
+    and(/^主面板不应出现内部事件名、step id 或错误码$/, () => {
+      const text = view.container.textContent ?? "";
+      expect(text).not.toContain("task.");
+      expect(text).not.toContain("step.");
+      expect(text).not.toContain("create-dir");
+      expect(text).not.toContain("cage.check");
+      expect(text).not.toContain("E_");
+      expect(text).not.toContain("internal-only-detail");
+    });
+  });
+
+  test("技术细节默认隐藏点击后出现", ({ given, when, then }) => {
+    let view: ReturnType<typeof render>;
+    jsdomEnvironment(given);
+
+    given(/^一组覆盖创建与 AI 应用的事件$/, () => {
+      expect(flowEvents.length).toBeGreaterThan(0);
+    });
+
+    when(/^渲染项目详情面板$/, () => {
+      view = render(
+        <ProjectDetailPanel
+          task={undefined}
+          events={flowEvents}
+          onUndo={() => undefined}
+          onRedo={() => undefined}
+        />
+      );
+    });
+
+    then(/^技术细节应默认隐藏$/, () => {
+      expect(screen.queryByTestId("flow-technical")).toBeNull();
+    });
+
+    when(/^点击显示技术细节$/, () => {
+      fireEvent.click(screen.getByTestId("toggle-technical"));
+    });
+
+    then(/^应出现原始事件$/, () => {
+      const technical = screen.getByTestId("flow-technical");
+      expect(technical.textContent).toContain("task.started");
+      expect(technical.textContent).toContain("create-dir");
+      expect(technical.textContent).toContain("cage.check");
+      expect(view.container.textContent ?? "").not.toContain("E_");
+    });
+  });
+
+  test("失败事件显示可读原因且原始错误码留在技术细节", ({ given, when, then, and }) => {
+    let view: ReturnType<typeof render>;
+    let failed: GmEvent[] = [];
+    jsdomEnvironment(given);
+
+    given(/^一条 ai\.patch\.failed 事件$/, () => {
+      failed = [
+        flowEvent(1, "ai.patch.failed", {
+          reason: "E_CAGE_REQUIRED",
+          detail: "E_CAGE_REQUIRED: internal"
+        })
+      ];
+      expect(failed).toHaveLength(1);
+    });
+
+    when(/^渲染项目详情面板$/, () => {
+      view = render(
+        <ProjectDetailPanel
+          task={undefined}
+          events={failed}
+          onUndo={() => undefined}
+          onRedo={() => undefined}
+        />
+      );
+    });
+
+    then(/^应显示可读失败原因$/, () => {
+      expect(screen.getByText("未能完成：改动范围不合规，已被拦下")).toBeInTheDocument();
+    });
+
+    and(/^主面板不应出现原始错误码$/, () => {
+      expect(view.container.textContent ?? "").not.toContain("E_CAGE_REQUIRED");
+    });
+
+    when(/^点击显示技术细节$/, () => {
+      fireEvent.click(screen.getByTestId("toggle-technical"));
+    });
+
+    then(/^技术细节应包含原始错误码$/, () => {
+      expect(screen.getByTestId("flow-technical").textContent).toContain("E_CAGE_REQUIRED");
+    });
+  });
+
+  test("新建项目面板提供项目名与项目描述", ({ given, when, then }) => {
+    let submitted = { value: false };
+    jsdomEnvironment(given);
+
+    function Harness(): JSX.Element {
+      const [name, setName] = useState("");
+      const [description, setDescription] = useState("");
+      return (
+        <NewProjectPanel
+          name={name}
+          description={description}
+          onNameChange={setName}
+          onDescriptionChange={setDescription}
+          onSubmit={() => {
+            submitted.value = true;
+          }}
+        />
+      );
+    }
+
+    given(/^一个受控的新建项目面板$/, () => {
+      submitted = { value: false };
+      render(<Harness />);
+      expect(screen.getByPlaceholderText("项目名")).toBeInTheDocument();
+      expect(screen.getByPlaceholderText("项目描述")).toBeInTheDocument();
+      expect(screen.getByText("提交")).toBeDisabled();
+    });
+
+    when(/^填入项目名与项目描述$/, () => {
+      fireEvent.change(screen.getByPlaceholderText("项目名"), { target: { value: "星空物语" } });
+      fireEvent.change(screen.getByPlaceholderText("项目描述"), {
+        target: { value: "一个关于星空的小游戏" }
+      });
+    });
+
+    then(/^提交按钮应从禁用变为可用$/, () => {
+      expect(screen.getByPlaceholderText("项目名")).toHaveValue("星空物语");
+      expect(screen.getByPlaceholderText("项目描述")).toHaveValue("一个关于星空的小游戏");
+      expect(screen.getByText("提交")).not.toBeDisabled();
+    });
+
+    when(/^点击提交$/, () => {
+      fireEvent.click(screen.getByText("提交"));
+    });
+
+    then(/^提交回调应被触发$/, () => {
+      expect(submitted.value).toBe(true);
     });
   });
 });

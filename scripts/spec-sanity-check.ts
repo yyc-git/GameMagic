@@ -10,6 +10,7 @@ import * as path from "node:path";
 
 const repo = process.cwd();
 const specDirs = [
+  path.join(repo, "specs"),
   path.join(repo, "笔记", "项目文档", "changes", "2026-12-08-v02-arch", "specs"),
   path.join(repo, "packages", "gm-daemon", "test")
 ];
@@ -102,11 +103,12 @@ for (const feature of featureFiles) {
   }
 
   const base = path.basename(feature, ".feature");
-  const referenced = testSources.some((source) => source.text.includes(path.basename(feature)));
+  const quotedName = `"${path.basename(feature)}"`;
+  const referenced = testSources.some((source) => source.text.includes(quotedName));
   if (!referenced) {
     failures.push(`${base}.feature has no steps file referencing it`);
   } else {
-    const matching = testSources.find((source) => source.text.includes(path.basename(feature)));
+    const matching = testSources.find((source) => source.text.includes(quotedName));
     if (matching) {
       const count = (matching.text.match(/\btest\(/g) ?? []).length;
       if (count < scenarios.length) {
@@ -141,6 +143,9 @@ if (failures.length) {
   process.exit(1);
 }
 
+const stepsFileCount = testFiles.filter(
+  (file) => file.endsWith(".steps.ts") || file.endsWith(".steps.tsx")
+).length;
 console.log(
-  `PASS spec-sanity: ${featureFiles.length} feature files, ${scenarioTotal} scenarios, ${testFiles.length} steps files`
+  `PASS spec-sanity: ${featureFiles.length} feature files, ${scenarioTotal} scenarios, ${stepsFileCount} steps files`
 );

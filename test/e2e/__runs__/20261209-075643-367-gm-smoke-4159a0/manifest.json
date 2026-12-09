@@ -1,0 +1,28 @@
+{
+  "schemaVersion": 1,
+  "runId": "20261209-075643-367-gm-smoke-4159a0",
+  "generatedAt": "2026-12-09T07:56:55.151Z",
+  "counts": {
+    "logs": 1,
+    "screenshots": 1,
+    "state": 0,
+    "perf": 0
+  },
+  "artifacts": [
+    {
+      "path": "logs/gm-smoke.log",
+      "bytes": 288,
+      "sha256": "dec6627faffb61c6c8efdcd1dbed8b30fb1b37b82a0f76342397bd49c93e46fb"
+    },
+    {
+      "path": "scenario.json",
+      "bytes": 913,
+      "sha256": "addc75dae7e66ecfa519951d00467a1a97ab8c8801a7b4b8e0495af14c131aa6"
+    },
+    {
+      "path": "screenshots/e2e-gm-smoke-1796803014676.png",
+      "bytes": 81054,
+      "sha256": "d4a22c0dc36b26b8038629e82daf2ef406398483dfd4957280b8ea676909b5a3"
+    }
+  ]
+}

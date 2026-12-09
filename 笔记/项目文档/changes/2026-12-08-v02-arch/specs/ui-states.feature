@@ -65,3 +65,31 @@ Feature: UI 状态与快照
     When 检查 __snapshots__ 目录
     Then 每个场景对应的快照文件应存在
     And 再次运行快照应保持一致
+
+  Scenario: 流程主面板只显示加工后的中文文案序列
+    Given 一组覆盖创建与 AI 应用的事件
+    When 渲染项目详情面板
+    Then flow-label 序列应为预期中文文案
+    And 主面板不应出现内部事件名、step id 或错误码
+
+  Scenario: 技术细节默认隐藏点击后出现
+    Given 一组覆盖创建与 AI 应用的事件
+    When 渲染项目详情面板
+    Then 技术细节应默认隐藏
+    When 点击显示技术细节
+    Then 应出现原始事件
+
+  Scenario: 失败事件显示可读原因且原始错误码留在技术细节
+    Given 一条 ai.patch.failed 事件
+    When 渲染项目详情面板
+    Then 应显示可读失败原因
+    And 主面板不应出现原始错误码
+    When 点击显示技术细节
+    Then 技术细节应包含原始错误码
+
+  Scenario: 新建项目面板提供项目名与项目描述
+    Given 一个受控的新建项目面板
+    When 填入项目名与项目描述
+    Then 提交按钮应从禁用变为可用
+    When 点击提交
+    Then 提交回调应被触发
