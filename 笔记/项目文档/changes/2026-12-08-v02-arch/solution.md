@@ -836,6 +836,13 @@ export interface RpcError { code:keyof typeof ERROR_CODES; message:string; detai
 | ~~D36~~ | ~~本地模型接入（Ollama/llama.cpp）~~ | ❌ **撤回（同上）** | — |
 | ~~D37~~ | ~~context 裁剪（为适配弱模型）~~ | ⚠️ **降级保留**：仅作省 token 的常规优化，不为适配弱模型 | Q5 |
 
+| **D39** | 「骨架族」是否自动生长（学 OpenGame Template Skill） | **A（推荐）**：**V0.3 做**——从每个通过验收的项目抽取结构，长成 `scaffold families`（带稳定度 = 贡献项目数/5）。V0.2 仍用单一 `game-scaffold` 模板 | Q5 |
+| **D40** | 「调试规则」是否自动生长（学 OpenGame Debug Skill 的 Generalizer） | **A（推荐）**：**V0.2 收口后立即做**——`signature→cause→fix` 条目库 + 同 error code 攒够阈值自动升级为可执行 ValidationCheck（正是我们缺的「失败自动长门禁」） | Q10 |
+| **D41** | 「能力模组」是否自动生长 | **C（否决）**：**永不自动长**。能力自动长 = 未经审核的代码进共享池，违反「不能污染共享」红线。能力只能「自动**候选** → 机审 → 入库」 | Q5/Q10 |
+| **D42** | `ModuleManifest` 是否引入 `extensionPoints` + `doesNotAssume` | **A（推荐）**：**V0.2 补 schema 字段（不强制填）**，V0.3 强制。shape 照 OpenGame `manifest.json`：明确枚举「允许你动的 N 个点」+ 明确声明「平台不预设什么」 | Q1/Q2 |
+| **D43** | `capability-rules.json` 是否改为「正面清单」形态 | **A（推荐）**：**V0.2 补**——从「只写禁止」改为 `{需求关键词 → 现成能力 + 调用参数}` 的正面对照（学 OpenGame `template_api.md` §10 的 14 条反自创清单）。正面清单比禁令有效 | Q5 |
+| **D44** | 门禁形态是否引入「执行前校验」（Proactive） | **A（推荐）**：**V0.3 做**——现有七道全是执行后（Reactive）；补一层「提交前一致性检查」（资产 key / 配置字段 / 场景注册 / hook 名白名单） | Q10 |
+
 ---
 
 ## 9. 已知限制与风险
@@ -847,6 +854,8 @@ export interface RpcError { code:keyof typeof ERROR_CODES; message:string; detai
 5. **RPC Token 可被同源脚本读取**：仅防外部站点 CSRF，不防本机恶意扩展/脚本。
 6. **白名单内 `node` 可执行任意 JS**：原语层面无法阻止，依赖模组可信 + 本机信任模型。
 7. **`normalizeTrace` 依赖 hermes 工具名/字段形态**：工具名变化会降级到 `analyze` + `confidence:low`，不丢原文。
+8. **能力层不自动长（D41）**：`game-modules` / `platform-modules` 必须走「候选 → 机审 → 入库」，**不做自动生长**。代价是能力扩展速度受审核链约束；收益是共享池永不被未审代码污染。**这条与 OpenGame 刻意相反**（它把 behaviors 写死在模板里，我们把能力做成需审核的独立包）。
+9. **我们的模组比 OpenGame 的 hook 更灵活，因此风险更高**：OpenGame 把 AI 自由度压到 **9 个函数体 + config 数值**（`BaseGameScene` 2 必填 + 4 可选 hook、`BaseEntity` 3 可选 hook）；我们的模组是独立可装配包，**自由度大得多**。防护依赖三件事：① `ModuleManifest` 的 `extensionPoints`（能改哪）② 笼子七道 ③ 审核回流。**缺任一，灵活性即变成「AI 自由发挥」。**
 8. **webpack/Vite 双构建链并存**：配置面变大，需 `prestart` 顺序保证（D15）。
 9. **checkpoint 全量复制成本**：历史上限 + 排除 `node_modules/dist`（D19）。
 10. **Playwright 浏览器/Windows 前置**：离线环境需预装；CI 文档写明。
@@ -1075,3 +1084,74 @@ agent 输出 → ① 结构 → ② 范围 → ③ 机制 → ④ 依赖 → ⑤
 - [x] 未改 GTS-Play 仓。
 - [x] 引用既有事实标注「见继承上下文 #N」；本方案新增读取的现状文件按 `file:line` 引用（如 `core.ts:198-216`、`server.ts:78-98`、`state.ts:33-46`、`checkpoints.ts:16-26`）。
 - [x] 调查 ≤3 轮（目标目录、根 `package.json`、daemon/kernel/module 现状各 1 轮），未超出预算。
+
+---
+
+## 12. OpenGame 对标结论与取舍（2026-12-09）
+
+> 资料：论文《OpenGame: Open Agentic Coding for Games》arXiv 2604.18394v2（454 行全文，含附录 A/B 全部 prompt 规范）+ 学术版仓 `github.com/leigest519/OpenGame`（`agent-test/` 下真代码）。
+> 详细拆解与原文级细节见：`笔记/代码笔记/2026-12-09-OpenGame实现机制与参考价值.md`（929 行）。
+
+### 12.1 它的核心机制（三件）
+
+| 机制 | 是什么 | 关键数据 |
+|---|---|---|
+| **Game Skill = Template Skill + Debug Skill** | 骨架自动长 + 调试知识自动长 | 消融：hook-driven 值 **−10.1 BH / −11.6 IA**；三层阅读 −8.6 IA；自训模型只 **+1.1 BH** |
+| **Template Method（hook 覆写）** | 固定骨架 `create()/update()`，只允许覆写 9 个 hook + 填 config | **这就是「改值可、改机制不行」的代码级实现** |
+| **Debug Skill 的 Generalizer** | 同 error code 攒够阈值 → 自动升级为**可执行 ValidationCheck** | 实测：条目 14→23、规则 2 条、已预防 3 次 |
+
+### 12.2 三层错位（**必须先分清，否则会抄错**）
+
+| 层 | 它的对应物 | 我们的对应物 | 能否自动长 |
+|---|---|---|---|
+| **骨架层**（怎么组织项目）| meta-template M0 → template family | 游戏脚手架 `templates/game-scaffold` | ✅ 能（D39）|
+| **能力层**（能做什么）| `behaviors/` + 9 大招（**模板内文件**）| **功能模组** `game-modules`（**独立可装配包**）| ❌ **不能**（D41）|
+| **内容层**（这次做什么）| `gameConfig.json` 数值 + hook 实现 | 参数 + 内容 | — |
+
+> 🔴 **它的 Template Skill 自动长的是「骨架族」，不是「能力模组」。** 把"自动长"直接套到 `game-modules` 上会出事。
+
+### 12.3 自动生成：分三类，结论不同
+
+| 类型 | 能否自动长 | 理由 | 决策 |
+|---|---|---|---|
+| 骨架族 | ✅ 能 | 结构是"形状"，不涉及能力语义 | **D39**（V0.3）|
+| 调试规则 | ✅ 能且正缺 | 规则可验证（门禁/测试能证伪），风险低 | **D40**（V0.2 收口后立即）|
+| 能力模组 | ❌ 不能 | 自动长 = 未审代码进共享池，违反"不污染共享" | **D41**（否决）|
+
+### 12.4 我们学它什么（三条，都有决策号）
+
+1. **hook 覆写的具体形态** → `ModuleManifest.extensionPoints`（D42）：明确枚举「允许你动的 N 个点」
+2. **正面清单比禁令有效** → `capability-rules.json` 改「需求关键词 → 现成能力 + 参数」形态（D43）
+3. **失败→规则自动升级** → Debug Skill 的 Generalizer（D40）
+
+另有（V0.3 起）：
+- 执行前校验（Proactive）→ **D44**
+- `template_api.md` 的 KEEP/UPDATE/COPY/REFERENCE 四标注
+- GDD 六节 = 六个执行契约（每节对应一个下游消费者）
+- 三层阅读策略（API 摘要 → 目标文件 → 指南最后）
+- 行为验证：50-tick 烟测 + 3 档模拟（reference 应赢 / weak 挣扎 / idle 输）
+
+### 12.5 我们不学它什么（三条）
+
+| 不学 | 理由 |
+|---|---|
+| **能力层自动长** | 违反"不能污染共享"的红线（D41 否决）|
+| **自训专用模型** | 消融显示只 +1.1 BH，而框架本身（hook-driven）值 +10.1；不值（评论区「低熵工程」12 赞也质疑这点）|
+| **把能力写死在模板里** | 我们是独立可装配模组 + 跨项目共享，写死就失去模组的组合与回流能力 |
+
+### 12.6 设计思想差异（一句话）
+
+> **它靠「收窄自由度」防跑偏**（9 个函数体 + config，想跑偏没空间）；
+> **我们靠「契约 + 笼子 + 审核」防跑偏**（更灵活，但必须有兜底）。
+> **我们的风险在：模组没有 manifest 契约，灵活性直接变成自由发挥。** 这正是 D42/D43 要补的。
+
+### 12.7 待办落点清单
+
+| # | 事项 | 决策号 | 排期 |
+|---|---|---|---|
+| 1 | `ModuleManifest` 补 `extensionPoints` + `doesNotAssume` schema | D42 | V0.2 补字段（不强制）|
+| 2 | `capability-rules.json` 改正面清单形态 | D43 | V0.2 补 |
+| 3 | Debug 规则库 + Generalizer | D40 | V0.2 收口后立即 |
+| 4 | 骨架族自动长 | D39 | V0.3 |
+| 5 | 执行前校验（Proactive） | D44 | V0.3 |
+| 6 | 行为验证（50-tick + 3 档模拟） | — | V0.3（需先定"能赢"的机器判据）|
