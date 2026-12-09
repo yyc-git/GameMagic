@@ -74,9 +74,67 @@ function diffCounts(
     }
   }
   const lcs = dp[0][0];
-  const unified =
-    `--- a\n+++ b\n@@ -${a.length} +${b.length} @@\n` +
-    b.map((line) => `+${line}`).join("\n");
+  // 用 LCS 回溯生成真正的按行 diff（只标出变化行 + 3 行上下文），
+  // 而不是把整个新文件全标成 "+"。
+  const script: Array<{ op: " " | "-" | "+"; text: string }> = [];
+  let i = 0;
+  let j = 0;
+  while (i < a.length && j < b.length) {
+    if (a[i] === b[j]) {
+      script.push({ op: " ", text: a[i] });
+      i += 1;
+      j += 1;
+    } else if (dp[i + 1][j] >= dp[i][j + 1]) {
+      script.push({ op: "-", text: a[i] });
+      i += 1;
+    } else {
+      script.push({ op: "+", text: b[j] });
+      j += 1;
+    }
+  }
+  while (i < a.length) {
+    script.push({ op: "-", text: a[i] });
+    i += 1;
+  }
+  while (j < b.length) {
+    script.push({ op: "+", text: b[j] });
+    j += 1;
+  }
+
+  const CONTEXT = 3;
+  const emit = (from: number, to: number): string[] => {
+    const out: string[] = [];
+    for (let k = from; k < to; k += 1) out.push(`${script[k].op}${script[k].text}`);
+    return out;
+  };
+  const hunks: string[] = [];
+  let k = 0;
+  while (k < script.length) {
+    if (script[k].op === " ") {
+      k += 1;
+      continue;
+    }
+    // 变化块：向前后各扩 CONTEXT 行上下文
+    let start = Math.max(0, k - CONTEXT);
+    let end = k;
+    while (end < script.length && script[end].op !== " ") end += 1;
+    let tail = end;
+    while (tail < script.length && tail - end < CONTEXT && script[tail].op === " ") tail += 1;
+    const body = emit(start, tail);
+    // 计算该 hunk 在旧/新文件中的起始行与行数
+    let oldStart = 1;
+    let newStart = 1;
+    for (let p = 0; p < start; p += 1) {
+      if (script[p].op !== "+") oldStart += 1;
+      if (script[p].op !== "-") newStart += 1;
+    }
+    const oldCount = body.filter((l) => !l.startsWith("+")).length;
+    const newCount = body.filter((l) => !l.startsWith("-")).length;
+    hunks.push(`@@ -${oldStart},${oldCount} +${newStart},${newCount} @@`);
+    hunks.push(...body);
+    k = tail;
+  }
+  const unified = `--- a\n+++ b\n${hunks.join("\n")}`;
   return { additions: b.length - lcs, deletions: a.length - lcs, unified };
 }
 

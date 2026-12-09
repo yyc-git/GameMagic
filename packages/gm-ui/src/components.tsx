@@ -446,7 +446,8 @@ export function AiPanel(props: AiPanelProps): JSX.Element {
           <div className="muted">当前只支持以上两项。</div>
         </div>
       )}
-      {props.error && <ErrorBanner message={props.error} hint={props.hint} />}
+      {/* 能力不匹配时由 capability-guide 面板统一说明，不再重复一条错误横幅 */}
+      {props.error && !unmatched && <ErrorBanner message={props.error} hint={props.hint} />}
       {proposal && (status === "proposed" || status === "ready" || status === "applied") && (
         <div className="proposal" data-testid="capability-proposal">
           <h3>已匹配能力：{proposal.name}</h3>
