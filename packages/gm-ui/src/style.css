@@ -303,3 +303,57 @@ iframe {
 .mod-loaded { border-left: 3px solid #62d26f; }
 .mod-incompatible { border-left: 3px solid #f0b37e; }
 .mod-error { border-left: 3px solid #ff6b6b; }
+
+/* V0.2b flow progress: product language, tone-colored */
+.flow-progress {
+  margin-top: 8px;
+}
+
+.flow-steps {
+  list-style: none;
+  padding: 0;
+  margin: 0 0 8px;
+}
+
+.flow-step {
+  display: flex;
+  gap: 8px;
+  align-items: baseline;
+  padding: 6px 8px;
+  margin-bottom: 4px;
+  border-left: 3px solid #2a2f3a;
+  background: #14171d;
+  border-radius: 4px;
+}
+
+.flow-icon {
+  font-weight: 700;
+  width: 14px;
+  text-align: center;
+}
+
+.flow-label {
+  flex: 1;
+}
+
+.flow-tone-run { border-left-color: #6aa2ff; }
+.flow-tone-run .flow-icon { color: #6aa2ff; }
+.flow-tone-ok { border-left-color: #62d26f; }
+.flow-tone-ok .flow-icon { color: #62d26f; }
+.flow-tone-warn { border-left-color: #f0b37e; }
+.flow-tone-warn .flow-icon { color: #f0b37e; }
+.flow-tone-fail { border-left-color: #ff6b6b; }
+.flow-tone-fail .flow-icon { color: #ff6b6b; }
+
+.technical {
+  white-space: pre-wrap;
+  word-break: break-word;
+  background: #0f1115;
+  border: 1px solid #262b36;
+  border-radius: 6px;
+  padding: 8px;
+  font-size: 12px;
+  max-height: 260px;
+  overflow: auto;
+  margin-top: 8px;
+}

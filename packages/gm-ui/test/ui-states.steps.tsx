@@ -187,10 +187,10 @@ defineFeature(feature, (test) => {
         />
       );
     });
-    then(/^应显示“分析”“规划”“编辑”三个阶段标签$/, () => {
-      expect(screen.getByText("分析")).toBeInTheDocument();
-      expect(screen.getByText("规划")).toBeInTheDocument();
-      expect(screen.getByText("编辑")).toBeInTheDocument();
+    then(/^应显示“阅读项目”“规划改动”“修改页面”三个阶段标签$/, () => {
+      expect(screen.getByText("正在阅读项目…")).toBeInTheDocument();
+      expect(screen.getByText("正在规划改动…")).toBeInTheDocument();
+      expect(screen.getByText("AI 正在按模板修改页面…")).toBeInTheDocument();
     });
     and(/^应生成 AI 运行中快照$/, () => {
       expect(view.container.firstChild).toMatchSnapshot();
@@ -232,8 +232,9 @@ defineFeature(feature, (test) => {
     when(/^用户点击展开$/, () => {
       fireEvent.click(view.container.querySelector("summary") as HTMLElement);
     });
-    then(/^应显示 reasoning 原文$/, () => {
-      expect(screen.getByText(/REASONING-ORIGINAL-TEXT/)).toBeInTheDocument();
+    then(/^应显示技术细节且不显示 reasoning 原文$/, () => {
+      expect(screen.getByText(/stage=analyze/)).toBeInTheDocument();
+      expect(screen.queryByText(/REASONING-ORIGINAL-TEXT/)).toBeNull();
     });
     and(/^应生成展开态快照$/, () => {
       expect(view.container.firstChild).toMatchSnapshot();

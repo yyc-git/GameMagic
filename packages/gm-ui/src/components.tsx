@@ -3,11 +3,22 @@ import type {
   DiffFile,
   GmEvent,
   ProjectSummary,
-  RawChunk,
   StageSegment,
   TaskState
 } from "gm-protocol";
-import { STAGES } from "gm-protocol";
+import {
+  humanizeEvent,
+  humanizeStage,
+  technicalLine,
+  type StageTone
+} from "./stage-labels";
+
+const TONE_ICONS: Record<StageTone, string> = {
+  run: "●",
+  ok: "✓",
+  warn: "!",
+  fail: "✕"
+};
 
 export function AppShell({ children }: { children: React.ReactNode }): JSX.Element {
   return (
@@ -74,6 +85,50 @@ export function ErrorBanner({ message, hint }: { message: string; hint?: string 
     <div className="error banner" role="alert" data-testid="error-banner">
       <strong>{message}</strong>
       {hint && <div className="hint">{hint}</div>}
+    </div>
+  );
+}
+
+/**
+ * User-facing flow progress. The main list only shows product language from
+ * humanizeEvent; raw event types / payloads live behind an explicit toggle so
+ * agent reasoning and internal codes never reach the default view (§13.4).
+ */
+export function FlowProgress({ events }: { events: GmEvent[] }): JSX.Element {
+  const [showTechnical, setShowTechnical] = useState(false);
+  return (
+    <div className="flow-progress" data-testid="flow-progress">
+      {events.length === 0 && <div className="muted">尚未产生流程记录</div>}
+      <ol className="flow-steps">
+        {events.map((event) => {
+          const view = humanizeEvent(event);
+          return (
+            <li
+              key={`${event.seq}-${event.type}`}
+              className={`flow-step flow-tone-${view.tone}`}
+              data-tone={view.tone}
+            >
+              <span className="flow-icon" aria-hidden="true">
+                {TONE_ICONS[view.tone]}
+              </span>
+              <span className="flow-label">{view.label}</span>
+            </li>
+          );
+        })}
+      </ol>
+      <button
+        type="button"
+        className="secondary"
+        data-testid="toggle-technical"
+        onClick={() => setShowTechnical((value) => !value)}
+      >
+        {showTechnical ? "隐藏技术细节" : "显示技术细节"}
+      </button>
+      {showTechnical && (
+        <pre className="technical" data-testid="flow-technical">
+          {events.map((event) => technicalLine(event)).join("\n")}
+        </pre>
+      )}
     </div>
   );
 }
@@ -182,58 +237,40 @@ export function ProjectDetailPanel(props: ProjectDetailProps): JSX.Element {
       <div className="muted">
         checkpoint cursor: {task?.cursor ?? "-"} / {task ? task.checkpoints.length - 1 : "-"}
       </div>
-      <h2 style={{ marginTop: 16 }}>事件流</h2>
-      <div className="events" data-testid="event-stream">
-        {events.map((event) => {
-          const detail = event.payload?.detail;
-          const skipped = event.payload?.skipped === true;
-          return (
-            <div key={`${event.seq}-${event.type}`}>
-              #{event.seq} [{event.type}] {new Date(event.ts).toLocaleTimeString()}
-              {skipped ? " [skipped]" : ""}
-              {typeof detail === "string" ? ` · ${detail}` : ""}
-            </div>
-          );
-        })}
-      </div>
+      <h2 style={{ marginTop: 16 }}>流程进度</h2>
+      <FlowProgress events={events} />
     </section>
-  );
-}
-
-export function RawChunks({ chunks }: { chunks: RawChunk[] }): JSX.Element {
-  return (
-    <pre className="raw">
-      {chunks.map((chunk, index) => (
-        <div key={`${chunk.ts}-${index}`}>
-          [{chunk.kind}
-          {chunk.toolName ? `:${chunk.toolName}` : ""}] {chunk.text}
-        </div>
-      ))}
-    </pre>
   );
 }
 
 export function StageSegmentView({ segment }: { segment: StageSegment }): JSX.Element {
   const [open, setOpen] = useState(false);
+  const view = humanizeStage({ stage: segment.stage });
   return (
-    <li className={`stage stage-${segment.stage}`} data-testid={`stage-${segment.stage}`}>
+    <li
+      className={`stage stage-${segment.stage} flow-tone-${view.tone}`}
+      data-testid={`stage-${segment.stage}`}
+    >
       <div className="stage-head">
-        <span className="stage-label">{STAGES[segment.stage]}</span>
-        <span className="stage-title">{segment.title || segment.summary}</span>
-        <span className={`confidence confidence-${segment.confidence}`}>{segment.confidence}</span>
+        <span className="flow-icon" aria-hidden="true">
+          {TONE_ICONS[view.tone]}
+        </span>
+        <span className="stage-label">{view.label}</span>
       </div>
-      <div className="muted">{segment.summary}</div>
-      <details
-        className="raw-details"
-        open={open}
-        onToggle={() => undefined}
-        onClick={(event) => {
-          event.preventDefault();
-          setOpen((value) => !value);
-        }}
-      >
-        <summary>原文</summary>
-        {open && <RawChunks chunks={segment.raw} />}
+      <details className="raw-details" open={open}>
+        <summary
+          onClick={(event) => {
+            event.preventDefault();
+            setOpen((value) => !value);
+          }}
+        >
+          {open ? "隐藏技术细节" : "显示技术细节"}
+        </summary>
+        {open && (
+          <pre className="technical" data-testid={`stage-technical-${segment.stage}`}>
+            {`stage=${segment.stage} · confidence=${segment.confidence}`}
+          </pre>
+        )}
       </details>
     </li>
   );
@@ -352,7 +389,7 @@ export function AiPanel(props: AiPanelProps): JSX.Element {
         </div>
       )}
       <div className="muted" style={{ marginTop: 8 }}>
-        平台归一化阶段（{stages.map((segment) => STAGES[segment.stage]).join(" → ") || "无"}）
+        流程进度（{stages.map((segment) => humanizeStage({ stage: segment.stage }).label).join(" → ") || "无"}）
       </div>
       <StageList stages={stages} />
       {status === "ready" && files.length > 0 && (

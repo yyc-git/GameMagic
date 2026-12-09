@@ -30,8 +30,8 @@ exports[`UI 状态与快照 AI 运行中展示阶段 1`] = `
     class="muted"
     style="margin-top: 8px;"
   >
-    平台归一化阶段（
-    分析 → 规划 → 编辑
+    流程进度（
+    正在阅读项目… → 正在规划改动… → AI 正在按模板修改页面…
     ）
   </div>
   <ol
@@ -39,104 +39,83 @@ exports[`UI 状态与快照 AI 运行中展示阶段 1`] = `
     data-testid="stage-list"
   >
     <li
-      class="stage stage-analyze"
+      class="stage stage-analyze flow-tone-run"
       data-testid="stage-analyze"
     >
       <div
         class="stage-head"
       >
         <span
+          aria-hidden="true"
+          class="flow-icon"
+        >
+          ●
+        </span>
+        <span
           class="stage-label"
         >
-          分析
-        </span>
-        <span
-          class="stage-title"
-        >
-          阅读文件
-        </span>
-        <span
-          class="confidence confidence-high"
-        >
-          high
+          正在阅读项目…
         </span>
       </div>
-      <div
-        class="muted"
-      />
       <details
         class="raw-details"
       >
         <summary>
-          原文
+          显示技术细节
         </summary>
       </details>
     </li>
     <li
-      class="stage stage-plan"
+      class="stage stage-plan flow-tone-run"
       data-testid="stage-plan"
     >
       <div
         class="stage-head"
       >
         <span
+          aria-hidden="true"
+          class="flow-icon"
+        >
+          ●
+        </span>
+        <span
           class="stage-label"
         >
-          规划
-        </span>
-        <span
-          class="stage-title"
-        >
-          规划步骤
-        </span>
-        <span
-          class="confidence confidence-high"
-        >
-          high
+          正在规划改动…
         </span>
       </div>
-      <div
-        class="muted"
-      />
       <details
         class="raw-details"
       >
         <summary>
-          原文
+          显示技术细节
         </summary>
       </details>
     </li>
     <li
-      class="stage stage-edit"
+      class="stage stage-edit flow-tone-run"
       data-testid="stage-edit"
     >
       <div
         class="stage-head"
       >
         <span
+          aria-hidden="true"
+          class="flow-icon"
+        >
+          ●
+        </span>
+        <span
           class="stage-label"
         >
-          编辑
-        </span>
-        <span
-          class="stage-title"
-        >
-          修改标题
-        </span>
-        <span
-          class="confidence confidence-high"
-        >
-          high
+          AI 正在按模板修改页面…
         </span>
       </div>
-      <div
-        class="muted"
-      />
       <details
         class="raw-details"
       >
         <summary>
-          原文
+          显示技术细节
         </summary>
       </details>
     </li>
@@ -247,49 +226,36 @@ exports[`UI 状态与快照 初始加载态 1`] = `
 exports[`UI 状态与快照 原文默认折叠并可展开 1`] = `
 <ul>
   <li
-    class="stage stage-analyze"
+    class="stage stage-analyze flow-tone-run"
     data-testid="stage-analyze"
   >
     <div
       class="stage-head"
     >
       <span
+        aria-hidden="true"
+        class="flow-icon"
+      >
+        ●
+      </span>
+      <span
         class="stage-label"
       >
-        分析
+        正在阅读项目…
       </span>
-      <span
-        class="stage-title"
-      >
-        阅读
-      </span>
-      <span
-        class="confidence confidence-high"
-      >
-        high
-      </span>
-    </div>
-    <div
-      class="muted"
-    >
-      先读取项目文件
     </div>
     <details
       class="raw-details"
       open=""
     >
       <summary>
-        原文
+        隐藏技术细节
       </summary>
       <pre
-        class="raw"
+        class="technical"
+        data-testid="stage-technical-analyze"
       >
-        <div>
-          [
-          reasoning
-          ] 
-          REASONING-ORIGINAL-TEXT
-        </div>
+        stage=analyze · confidence=high
       </pre>
     </details>
   </li>

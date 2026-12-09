@@ -28,7 +28,7 @@ Feature: UI 状态与快照
   Scenario: AI 运行中展示阶段
     Given AI 事件流推送 stage analyze、plan、edit
     When 渲染 AI 面板
-    Then 应显示“分析”“规划”“编辑”三个阶段标签
+    Then 应显示“阅读项目”“规划改动”“修改页面”三个阶段标签
     And 应生成 AI 运行中快照
 
   Scenario: 原文默认折叠并可展开
@@ -36,7 +36,7 @@ Feature: UI 状态与快照
     When 渲染该阶段并检查 details 元素
     Then details 应默认未展开
     When 用户点击展开
-    Then 应显示 reasoning 原文
+    Then 应显示技术细节且不显示 reasoning 原文
     And 应生成展开态快照
 
   Scenario: patch 审阅态

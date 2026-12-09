@@ -23,6 +23,7 @@ import {
   type ModSummary
 } from "./components";
 import { ModHost, type ModStatus, type RawManifest } from "./mod-host";
+import { humanizeError } from "./stage-labels";
 import {
   getProtocolVersion,
   getTask,
@@ -48,6 +49,18 @@ function summaryFromStatuses(statuses: ModStatus[]): ModSummary[] {
     status: item.status,
     detail: item.detail
   }));
+}
+
+const ERROR_CODE_RE =
+  /\b(E_[A-Z_]+|hermes_missing|timeout|nonzero_exit|no_session|empty_messages|path_escape|no_changes)\b/;
+
+/** Never surface a raw internal error code in the main UI (solution §13.4). */
+function readableError(message: string, classification?: string): string {
+  const code = (classification ?? "").trim() || ERROR_CODE_RE.exec(message)?.[1] || "";
+  if (!code) {
+    return message;
+  }
+  return humanizeError(code, message);
 }
 
 export function App(): JSX.Element {
@@ -125,7 +138,7 @@ export function App(): JSX.Element {
       setTask(await getTask(id));
       setEvents(await listEvents(id));
     } catch (err) {
-      setError(err instanceof Error ? err.message : String(err));
+      setError(readableError(err instanceof Error ? err.message : String(err)));
     }
   }
 
@@ -163,7 +176,7 @@ export function App(): JSX.Element {
         setReady(true);
       } catch (err) {
         if (!cancelled) {
-          setError(err instanceof Error ? err.message : String(err));
+          setError(readableError(err instanceof Error ? err.message : String(err)));
           setReady(true);
         }
       }
@@ -233,7 +246,7 @@ export function App(): JSX.Element {
       await selectProject(id);
       setNotice(`已创建项目 ${name}`);
     } catch (err) {
-      setError(err instanceof Error ? err.message : String(err));
+      setError(readableError(err instanceof Error ? err.message : String(err)));
     } finally {
       setBusy(false);
     }
@@ -259,7 +272,7 @@ export function App(): JSX.Element {
         setNotice(`运行中: ${result.url}`);
       }
     } catch (err) {
-      setError(err instanceof Error ? err.message : String(err));
+      setError(readableError(err instanceof Error ? err.message : String(err)));
     } finally {
       setBusy(false);
     }
@@ -283,11 +296,11 @@ export function App(): JSX.Element {
           setRunUrl(result.url);
         }
       } else {
-        setError(result?.error ?? "部署失败");
+        setError(readableError(result?.error ?? "部署失败"));
         setHint(result?.hint ?? "");
       }
     } catch (err) {
-      setError(err instanceof Error ? err.message : String(err));
+      setError(readableError(err instanceof Error ? err.message : String(err)));
     } finally {
       setBusy(false);
     }
@@ -305,7 +318,7 @@ export function App(): JSX.Element {
       await refreshProjects();
       await loadProject(selectedId);
     } catch (err) {
-      setError(err instanceof Error ? err.message : String(err));
+      setError(readableError(err instanceof Error ? err.message : String(err)));
     } finally {
       setBusy(false);
     }
@@ -323,7 +336,7 @@ export function App(): JSX.Element {
       await refreshProjects();
       await loadProject(selectedId);
     } catch (err) {
-      setError(err instanceof Error ? err.message : String(err));
+      setError(readableError(err instanceof Error ? err.message : String(err)));
     } finally {
       setBusy(false);
     }
@@ -360,13 +373,13 @@ export function App(): JSX.Element {
         setNotice(`已匹配能力：${result.proposal.name}`);
       } else {
         setAiStatus("error");
-        setError(result?.error ?? "未能匹配到可执行的能力");
-        setHint(result?.hint ?? result?.classification ?? "");
+        setError(readableError(result?.error ?? "未能匹配到可执行的能力", result?.classification));
+        setHint(result?.hint ?? "");
       }
       await loadProject(selectedId);
     } catch (err) {
       setAiStatus("error");
-      setError(err instanceof Error ? err.message : String(err));
+      setError(readableError(err instanceof Error ? err.message : String(err)));
     } finally {
       aiRunGuard.current = false;
       setBusy(false);
@@ -398,13 +411,13 @@ export function App(): JSX.Element {
         setNotice("已生成改动，请审阅后应用");
       } else {
         setAiStatus("error");
-        setError(result?.error ?? "生成改动失败");
-        setHint(result?.hint ?? result?.classification ?? "");
+        setError(readableError(result?.error ?? "生成改动失败", result?.classification));
+        setHint(result?.hint ?? "");
       }
       await loadProject(selectedId);
     } catch (err) {
       setAiStatus("error");
-      setError(err instanceof Error ? err.message : String(err));
+      setError(readableError(err instanceof Error ? err.message : String(err)));
     } finally {
       setBusy(false);
     }
@@ -425,7 +438,7 @@ export function App(): JSX.Element {
       await loadProject(selectedId);
       await refreshProjects();
     } catch (err) {
-      setError(err instanceof Error ? err.message : String(err));
+      setError(readableError(err instanceof Error ? err.message : String(err)));
     } finally {
       setBusy(false);
     }
@@ -445,7 +458,7 @@ export function App(): JSX.Element {
       setProposal(null);
       setNotice("已丢弃副本");
     } catch (err) {
-      setError(err instanceof Error ? err.message : String(err));
+      setError(readableError(err instanceof Error ? err.message : String(err)));
     } finally {
       setBusy(false);
     }
