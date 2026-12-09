@@ -1211,3 +1211,131 @@ GameMagic/.debug-protocol/
 > 自动**收集**证据 ✅ · 自动**复用**已验证修法 ✅（复用时再过门禁）· 自动**判定**根因 ❌ · 自动**升级**门禁 ❌ · 自动**改代码** ❌（必须过笼子七道）
 >
 > 最坏情况：一条候选条目错了 → 被 suspect 拦下 → **进不了共享池**，不会传染。
+
+---
+
+## 13. V0.2b 收口范围（2026-12-09 用户拍板）
+
+> **为什么是 V0.2b 不是 V0.3**：V0.2 主链路已跑通，但**「AI 不跑偏」这条产品语义没成立**（实测一句「把背景改成深空星空」被通用 agent 重写成整个游戏）。V0.2b 的任务是**把「不可控」修成「可控」**，属补正不属于新能力。V0.3 留给自动进化/能力回流/多平台。
+
+### 13.1 SPA 只提供六个流程（范围钉死）
+
+| # | 流程 | 行为 | 状态 |
+|---|---|---|---|
+| 1 | **撤销 / 重做** | checkpoint cursor（已有）| 保留 |
+| 2 | **新建项目** | 输入**项目名 + 项目描述** → 建空项目（脚手架）→ `index.html` **显示项目名和项目描述** | 需改（现在只有"需求"单字段）|
+| 3 | **功能流程** | 见 §13.2：**只允许两种能力** | **重做** |
+| 4 | **运行** | 起 `node dist/server.js`，端口 43200+ | 保留 |
+| 5 | **部署** | tcb hosting deploy（已修 `.js` 扩展名误拒 bug）| 保留 |
+| 6 | **流程细节展示** | 见 §13.4：加工后展示，**不暴露 agent 原始思考** | 新增 |
+
+**明确不做（V0.2b 范围外）**：模组商店、多游戏类型、资产导入、多人联机、能力回流。
+
+### 13.2 功能流程：只允许两种能力（**这是 D33「自由度压最小」的真正落地**）
+
+| ID | 能力 | 输入 | 产出 patch（严格限定） |
+|---|---|---|---|
+| **a** | **在 `index.html` 中增加一段描述文字** | `{ text: string }` | 在 `<main>` 内追加 `<div class="gm-desc" data-gm-ai="added">TEXT</div>` |
+| **b** | **删除 `index.html` 中增加的描述文字** | `{}` | 移除所有 `[data-gm-ai="added"]` 节点 |
+
+**硬约束**：
+- 目标文件**只能是 `index.html`**（笼子第②道会验）
+- 改动范围**只能是 `main` 内那个 div**（`mustTouch` + diff 目标集合校验）
+- **不允许**改样式、改结构、改脚本、新增文件
+- **不允许**理解句子语义做扩张（"再好看点" → 明确拒绝：`E_CAPABILITY_UNMATCHED`）
+
+**能力匹配（capability-rules.json）形态**（学 OpenGame `template_api.md` 的正面清单）：
+
+```jsonc
+{
+  "capabilities": [
+    {
+      "id": "add-index-text",
+      "keywords": ["增加", "添加", "加入", "写上", "加一段", "加句", "描述文字", "文字"],
+      "params": { "text": { "type": "string", "required": true, "maxLength": 200 } },
+      "target": { "file": "index.html", "selector": "main", "op": "append" },
+      "patchTemplate": "<div class=\"gm-desc\" data-gm-ai=\"added\">{text}</div>"
+    },
+    {
+      "id": "remove-index-text",
+      "keywords": ["删除", "删掉", "移除", "去掉", "删"],
+      "params": {},
+      "target": { "file": "index.html", "selector": "[data-gm-ai=\"added\"]", "op": "remove" }
+    }
+  ],
+  "unmatchedHint": "当前只支持：①在页面增加一段描述文字 ②删除增加的文字"
+}
+```
+
+**匹配不上 → 明确拒绝并给出可做的事项**（这正是 OpenGame §10「反自创清单」的正面清单思路）。
+
+### 13.3 hermes 走**简化版 feat 流程**
+
+> 用户原话：「应该让 hermes 走 feat 流程（可以把我们的 feat skill 大幅简化，如移除方案、自动 e2e 步骤，保留实现、审核、bdd 测试等步骤）」
+
+| 阶段 | 保留? | 说明 |
+|---|---|---|
+| 读需求 / 方案设计 | ❌ **移除** | 能力已被 a/b 钉死，不需要"设计方案" |
+| **实现** | ✅ 保留 | 按 `patchTemplate` 生成严格 patch |
+| **审核** | ✅ 保留 | 笼子七道（结构/范围/机制/依赖/类型/运行/测试）|
+| **BDD 测试** | ✅ 保留 | 改动必须有对应场景（`feature` 新增场景）|
+| 自动 E2E | ❌ **移除** | 太慢；E2E 归平台级回归，不进单次功能流程 |
+| 提交/推送 git | ❌ 移除 | 平台自己管 |
+
+**实现形态**：
+- 平台侧**先做能力匹配**，命中后用**确定性模板**生成 patch（**不给 agent 自由**）
+- agent 只在**模板无法覆盖**的边界（如用户文字含特殊字符需转义）时介入，且**只能填参数**
+- 这样"实现"阶段 90% 是**代码生成**，不是 LLM 生成
+
+### 13.4 流程细节展示（加工后给用户看）
+
+**原则**：用户看到的是**产品语言**，不是 agent 语言。
+
+| 内部事件 | 显示给用户 |
+|---|---|
+| `work.create` 成功 | 「正在创建安全副本…」 |
+| `hermes.run` 启动 | 「AI 正在按模板修改页面…」 |
+| 笼子第 2 道通过 | 「检查 1/7：改动范围正确 ✓」 |
+| 笼子第 6 道通过 | 「检查 6/7：页面可正常加载 ✓」 |
+| `work.apply` 成功 | 「已应用到项目」 |
+| `ai.run.failed` + classification | 「未能完成：<用户可读原因>」 |
+
+**禁止展示**：
+- agent 的 reasoning / thinking 原文
+- agent 的工具调用原文（`file_write(...)` 这类）
+- 内部错误码（`E_CAGE_REQUIRED`）→ 必须转成中文可读
+- token/路径等技术细节
+
+**展示位置**：SPA 的「流程进度」面板（复用现有 `trace.stages`，但映射成本地表）。
+
+### 13.5 测试改造（技术债清理，同步做）
+
+| # | 现状 | 目标 |
+|---|---|---|
+| 1 | **20 个 `.test.ts`**，其中 8 个与 `.steps.ts` 重复 | **清零**：独有断言并入 `.steps.ts`，然后删除 `.test.ts` |
+| 2 | **12 个功能无 BDD** | 每个补 `.feature` + `.steps.ts` |
+| 3 | **E2E 用 Playwright 原生**，与 GTS-Play 不是同一套 | **迁移到 GTS-Play 框架**：`e2e-runner.cjs` + `run-regression.cjs` + `blocks/*.cjs` + `scenarios/*.json` |
+| 4 | **无 BDD 集成场景** | 新增 `flow-integration.feature`：一条场景走完「新建项目 → 加文字 → 删文字 → 运行」真实链路 |
+| 5 | 无耗时/失败残留断言 | 补 `health < 1s`、`失败后副本被清理`、`node 能跑 tcb`、`health 与 hermes.run available 一致` |
+
+### 13.6 验收判据（V0.2b 缺一不合格）
+
+1. **SPA 只有 6 个流程**（截图 + 代码 grep 证明无多余入口）
+2. **能力匹配**：`add-index-text` / `remove-index-text` 两条各跑通一次（真机）
+3. **不匹配的 prompt 被拒**：输入「把背景改成深空星空」→ 返回 `E_CAPABILITY_UNMATCHED` + 提示可做的事项（**不得**再让 hermes 自由发挥）
+4. **hermes 不再被喂原始 prompt**：`flow-ai-edit` 里 grep 不到 `runLegacyFreeform` 被调用
+5. **展示加工**：UI 面板无 agent 思考原文 / 无内部错误码
+6. **测试**：`.test.ts` = 0；每个功能有 `.feature`；`spec-sanity` PASS；全量绿
+7. **E2E 同框架**：`node packages/frontend-multiplayer/test/e2e/run-regression.cjs` 风格的 runner 能跑通 GameMagic 场景
+8. **集成 BDD**：`flow-integration.feature` 一条场景端到端绿
+
+### 13.7 与既有决策的关系
+
+| 决策 | V0.2b 影响 |
+|---|---|
+| **D33 自由度压最小** | ✅ **本版才真正落地**（a/b 钉死 + 模板生成）|
+| **D28 判定标准来自平台** | ✅ 能力表、patch 模板、验收判据都由平台预置 |
+| **D38 笼子七道** | ✅ 保留，且新增 `mustTouch` 目标集合校验 |
+| **D42 `extensionPoints`** | V0.2b 用 `capability-rules.json` 的 `target` 字段表达「允许动哪」 |
+| **D43 正面清单** | ✅ **本版落地**（`capability-rules.json` 就是正面清单）|
+| **D40 失败知识库** | 不阻塞；V0.2b 后做 |
