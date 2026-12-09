@@ -19,6 +19,18 @@ import { RpcFailure } from "./errors";
 import { workCreate, workDiff } from "./work";
 import { probeAgentEntry, withIsolatedHome } from "../../gm-agent/src/index";
 
+/**
+ * Extra slack before the hard deadline force-resolves a spawn whose `exit`
+ * event never arrived. Kept small so a stuck run fails fast instead of hanging.
+ */
+export const HARD_DEADLINE_GRACE_MS = 8000;
+
+/** `hermes --version` spawnSync result is cached briefly: it blocks the daemon
+ * event loop for ~5s on this machine, and sys.health is polled by the UI. */
+const HERMES_STATUS_TTL_MS = 30000;
+
+let hermesStatusCache: { at: number; value: HermesStatus } | null = null;
+
 interface SqliteDb {
   prepare(sql: string): {
     all(...params: unknown[]): Record<string, unknown>[];
@@ -128,6 +140,18 @@ export function resolveHermesCommand(extra: string[] = []): HermesCommand {
 }
 
 export function hermesStatus(): HermesStatus {
+  // `spawnSync` below blocks the event loop (~5s on this machine), and the UI
+  // polls sys.health. Cache the probe so repeated health checks stay cheap.
+  const cached = hermesStatusCache;
+  if (cached && Date.now() - cached.at < HERMES_STATUS_TTL_MS) {
+    return cached.value;
+  }
+  const value = probeHermesStatus();
+  hermesStatusCache = { at: Date.now(), value };
+  return value;
+}
+
+function probeHermesStatus(): HermesStatus {
   const command = resolveHermesCommand(["--version"]);
   const result = spawnSync(command.cmd, command.args, {
     // `--version` still spawns the agent binary; never hand it cloud creds.
@@ -244,11 +268,12 @@ interface SpawnOutcome {
   stderr: string;
 }
 
-function spawnHermes(
+export function spawnHermes(
   command: HermesCommand,
   cwd: string,
   timeoutMs: number
 ): Promise<SpawnOutcome> {
+  const hardDeadlineMs = Math.max(1, timeoutMs) + HARD_DEADLINE_GRACE_MS;
   return new Promise((resolve) => {
     const child = spawn(command.cmd, command.args, {
       cwd,
@@ -264,19 +289,33 @@ function spawnHermes(
     };
     child.stderr?.on("data", collect);
     let timedOut = false;
-    const timer = setTimeout(() => {
-      timedOut = true;
-      killTree(child);
-    }, Math.max(1, timeoutMs));
     let settled = false;
-    const finish = (exitCode: number | null) => {
+    const finish = (exitCode: number | null, reason?: string) => {
       if (settled) {
         return;
       }
       settled = true;
       clearTimeout(timer);
+      clearTimeout(hardTimer);
+      if (reason) {
+        stderr = (stderr + `\n[spawnHermes] ${reason}`).slice(-4096);
+      }
       resolve({ exitCode, timedOut, stderr });
     };
+    const timer = setTimeout(() => {
+      timedOut = true;
+      killTree(child);
+    }, Math.max(1, timeoutMs));
+    // Hard deadline: `child.on("exit")` is not guaranteed to fire (the child may
+    // hand its stdio or process tree to a detached grandchild, and taskkill can
+    // fail on protected binaries). Without this backstop a run can hang forever
+    // even though the soft timer fired — the promise never resolves and the UI
+    // sits on "hermes 正在副本中运行…" indefinitely (2026-12-09 M 阶段实测).
+    const hardTimer = setTimeout(() => {
+      timedOut = true;
+      killTree(child);
+      finish(null, "hard deadline reached; resolving without exit event");
+    }, hardDeadlineMs);
     child.on("exit", (code) => finish(typeof code === "number" ? code : null));
     child.on("error", (err) => {
       stderr = (stderr + err.message).slice(-4096);

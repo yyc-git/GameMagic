@@ -66,6 +66,9 @@ export function App(): JSX.Element {
 
   const [prompt, setPrompt] = useState("");
   const [aiStatus, setAiStatus] = useState<"idle" | "running" | "ready" | "applied" | "error">("idle");
+  // 同步并发守卫：setBusy/setAiStatus 是异步的，快速双击会让 aiRun 进入两次，
+  // 从而建出两份 work 副本（2026-12-09 实测一次点击产生两个 runId）。
+  const aiRunGuard = useRef(false);
   const [stages, setStages] = useState<StageSegment[]>([]);
   const [diffFiles, setDiffFiles] = useState<DiffFile[]>([]);
   const [aiRunId, setAiRunId] = useState("");
@@ -321,6 +324,10 @@ export function App(): JSX.Element {
     if (!selectedId) {
       return;
     }
+    if (aiRunGuard.current) {
+      return;
+    }
+    aiRunGuard.current = true;
     setBusy(true);
     setError("");
     setHint("");
@@ -353,6 +360,7 @@ export function App(): JSX.Element {
       setAiStatus("error");
       setError(err instanceof Error ? err.message : String(err));
     } finally {
+      aiRunGuard.current = false;
       setBusy(false);
     }
   }
