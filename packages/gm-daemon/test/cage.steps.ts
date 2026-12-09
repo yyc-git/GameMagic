@@ -359,14 +359,21 @@ defineFeature(feature, (test) => {
         ),
         "utf8"
       );
-      // #8 combo case: the test really requires an external module that only
-      // resolves through the overlay's node_modules junction to the repo. If
-      // linkNodeModules is removed, this require throws and gate #7 goes red.
+      // #8 combo + N6 positive: the test really loads the .feature through
+      // jest-cucumber (which also needs the overlay node_modules junction), so
+      // gate #7 must treat the feature as truly executed.
       fs.writeFileSync(
         path.join(dir, "ok.test.js"),
         [
-          "const pkg = require('jest-cucumber/package.json');",
-          "test('ok', () => { expect(typeof pkg.version).toBe('string'); });"
+          "const { loadFeature, defineFeature } = require('jest-cucumber');",
+          "const feature = loadFeature('./.gamemagic/specs/inherited/sample.feature');",
+          "defineFeature(feature, (test) => {",
+          "  test('inherited keeps working', ({ given, when, then }) => {",
+          "    given('something', () => {});",
+          "    when('something', () => {});",
+          "    then('something', () => {});",
+          "  });",
+          "});"
         ].join("\n"),
         "utf8"
       );
@@ -384,7 +391,68 @@ defineFeature(feature, (test) => {
       const testCheck = checks.find((check) => check.id === 7);
       expect(testCheck).toBeTruthy();
       expect(testCheck?.ok).toBe(true);
+      expect(testCheck?.skipped).toBeFalsy();
       expect(testCheck?.detail).toContain("通过");
+      expect(testCheck?.detail).toContain("已由测试加载执行");
+    });
+  });
+
+  test("⑨有场景但测试未加载 .feature 时第 7 道标 skipped", ({ given, when, then }) => {
+    let checks: CageCheck[] = [];
+
+    given(/^一个隔离的临时项目 "([^"]+)" 与基础规范$/, (id: string) => {
+      projectId = id;
+      setupProject();
+    });
+
+    given(/^项目 inherited 下有场景且 jest 能跑但没有任何测试加载该 feature$/, () => {
+      const dir = projectRoot();
+      const specs = path.join(dir, ".gamemagic", "specs", "inherited");
+      fs.mkdirSync(specs, { recursive: true });
+      fs.writeFileSync(
+        path.join(specs, "sample.feature"),
+        ["Feature: inherited", "  Scenario: inherited keeps working", "    Given something"].join(
+          "\n"
+        ),
+        "utf8"
+      );
+      fs.writeFileSync(
+        path.join(dir, "package.json"),
+        JSON.stringify(
+          {
+            name: "demo",
+            version: "1.0.0",
+            dependencies: {},
+            scripts: { test: "jest" }
+          },
+          null,
+          2
+        ),
+        "utf8"
+      );
+      // A passing suite that never loads the feature: gate #7 must not claim
+      // the scenario was verified.
+      fs.writeFileSync(
+        path.join(dir, "ok.test.js"),
+        "test('unrelated', () => { expect(1).toBe(1); });\n",
+        "utf8"
+      );
+    });
+
+    when(/^执行七道检测$/, async () => {
+      checks = await runCage(
+        baseSpec(),
+        makePatch({ "index.html": HTML_NEW_TARGET }),
+        projectRoot()
+      );
+    });
+
+    then(/^第 7 道应为跳过且不阻塞$/, () => {
+      const testCheck = checks.find((check) => check.id === 7);
+      expect(testCheck).toBeTruthy();
+      expect(testCheck?.ok).toBe(true);
+      expect(testCheck?.skipped).toBe(true);
+      expect(testCheck?.detail).toContain("未被任何测试加载执行");
     });
   });
 

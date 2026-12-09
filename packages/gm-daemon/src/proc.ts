@@ -61,6 +61,9 @@ function assertCmd(cmd: unknown): string {
 function assertNodeArgs(args: string[], cwdBase: string): void {
   const dangerous = /^--(?:eval|print|input-type)(?:=|$)/;
   const preload = /^--(?:require|loader|experimental-loader|import)(?:=|$)/;
+  // `node --run <script>` executes a package script with no positional script,
+  // which bypasses the "only .js scripts inside allowed dirs" check (N4).
+  const packageRunner = /^--run(?:=|$)/;
   let script: string | null = null;
   for (const arg of args) {
     if (arg === "--") {
@@ -76,6 +79,9 @@ function assertNodeArgs(args: string[], cwdBase: string): void {
     }
     if (preload.test(arg)) {
       fail("E_SPAWN_DENIED", `node 预加载参数被拒绝: ${arg}`);
+    }
+    if (packageRunner.test(arg)) {
+      fail("E_SPAWN_DENIED", `node 包脚本执行参数被拒绝: ${arg}`);
     }
     if (/^-[ep]/.test(arg) || dangerous.test(arg)) {
       fail("E_SPAWN_DENIED", `node 内联执行参数被拒绝: ${arg}`);
@@ -151,11 +157,10 @@ export function procExec(params: ProcExecParams): ProcExecResult {
     1024,
     Math.min(Number(params.maxOutputBytes) || MAX_OUTPUT_BYTES, MAX_OUTPUT_BYTES)
   );
-  const env = assertSpawnEnv(sanitizeEnv(params.env));
   const started = Date.now();
   const result = spawnSync(cmd, args, {
     cwd,
-    env,
+    env: assertSpawnEnv(sanitizeEnv(params.env)),
     shell: false,
     windowsHide: true,
     timeout: timeoutMs,
@@ -239,9 +244,13 @@ export function procSpawn(params: ProcSpawnParams): ProcSpawnResult {
   const cmd = assertCmd(params.cmd);
   const cwd = cwdFor(params.cwd);
   const args = assertArgs(cmd, params.args, cwd);
-  const env = assertSpawnEnv(sanitizeEnv(params.env));
   const jobId = randomUUID();
-  const child = spawn(cmd, args, { cwd, env, shell: false, windowsHide: true });
+  const child = spawn(cmd, args, {
+    cwd,
+    env: assertSpawnEnv(sanitizeEnv(params.env)),
+    shell: false,
+    windowsHide: true
+  });
   const job: ProcJob = {
     child,
     pid: child.pid,

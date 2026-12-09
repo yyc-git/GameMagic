@@ -89,15 +89,21 @@ describe("MCP streamable HTTP", () => {
       "fs_rm",
       "work_create",
       "work_diff",
-      "work_cageApply",
-      "state_undo",
-      "state_redo"
+      "work_cageApply"
     ]) {
       expect(names).toContain(expected);
     }
-    // Business flows and the unguarded apply path must not be exposed as MCP
-    // tools (audit #1 / #3).
-    for (const forbidden of ["deploy_run", "game_run", "game_stop", "work_apply"]) {
+    // Business flows, the unguarded apply path, and state mutations (which can
+    // restore real project files) must not be exposed as MCP tools (audit
+    // #1/#3, N3b).
+    for (const forbidden of [
+      "deploy_run",
+      "game_run",
+      "game_stop",
+      "work_apply",
+      "state_undo",
+      "state_redo"
+    ]) {
       expect(names).not.toContain(forbidden);
     }
 

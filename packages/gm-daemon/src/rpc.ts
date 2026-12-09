@@ -429,22 +429,47 @@ const PROJECT_SCOPED_METHODS = new Set<string>([
   RPC.hermes.run
 ]);
 
-const MCP_PROJECT_WRITE_METHODS = new Set<string>([
+/** Write methods that are legitimate only inside the isolated work root. */
+const MCP_WORK_WRITE_METHODS = new Set<string>([RPC.fs.write, RPC.fs.mkdir, RPC.fs.rm]);
+
+/**
+ * N3b: the MCP capability set is a fail-closed allow-list, not a deny-list of
+ * a few known write methods. Anything that can mutate the real project or its
+ * state — `state.*` writes, `proc.*`, `hermes.run`, `auth.tcb.*`,
+ * `work.discard` — is absent, so a newly added RPC method is denied until it is
+ * deliberately classified. The only sanctioned real-project writer is
+ * `work.cageApply`, which passes the seven gates; the UI token keeps full
+ * capability.
+ */
+const MCP_ALLOWED_METHODS = new Set<string>([
+  // project read-only
+  RPC.fs.stat,
+  RPC.fs.list,
+  RPC.fs.read,
+  // work-root writes/diagnostics
   RPC.fs.write,
   RPC.fs.mkdir,
   RPC.fs.rm,
-  RPC.fs.copy
+  RPC.fs.copy,
+  RPC.work.create,
+  RPC.work.diff,
+  RPC.work.list,
+  RPC.work.cageApply,
+  // read-only state
+  RPC.state.checkpoints,
+  RPC.state.taskGet,
+  RPC.state.eventsList,
+  // read-only hermes/sys
+  RPC.hermes.status,
+  RPC.hermes.sessions,
+  RPC.hermes.messages,
+  RPC.sys.health,
+  RPC.sys.describe
 ]);
 
-/**
- * N3: the MCP token may drive the isolated work copy (via /mcp or /api/rpc),
- * but it must never write the real project directly nor spawn processes. The
- * only sanctioned way to reach the project is cageApply, which is checked. The
- * UI token keeps the full capability set.
- */
 function enforceMcpCapability(method: string, params: any): void {
-  if (method === RPC.proc.exec || method === RPC.proc.spawn) {
-    fail("E_FORBIDDEN", "MCP token 不允许执行 proc.exec / proc.spawn");
+  if (!MCP_ALLOWED_METHODS.has(method)) {
+    fail("E_FORBIDDEN", `MCP token 不允许调用 ${method}`);
   }
   if (method === RPC.fs.copy) {
     if (params?.from?.root === "project" || params?.to?.root === "project") {
@@ -452,7 +477,7 @@ function enforceMcpCapability(method: string, params: any): void {
     }
     return;
   }
-  if (MCP_PROJECT_WRITE_METHODS.has(method) && params?.ref?.root === "project") {
+  if (MCP_WORK_WRITE_METHODS.has(method) && params?.ref?.root !== "work") {
     fail("E_FORBIDDEN", "MCP token 只允许写入 work 根，project 根只读");
   }
 }

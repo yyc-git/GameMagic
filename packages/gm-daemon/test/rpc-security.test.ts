@@ -3,8 +3,11 @@ import * as http from "node:http";
 import type { AddressInfo } from "node:net";
 import * as os from "node:os";
 import * as path from "node:path";
+import { RPC } from "gm-protocol";
 import { createApp } from "../src/server";
 import { ensureMcpToken, ensureToken } from "../src/token";
+
+jest.setTimeout(150000);
 
 function post(port: number, body: string, headers: Record<string, string>): Promise<{ status: number; body: string }> {
   return new Promise((resolve, reject) => {
@@ -78,6 +81,14 @@ describe("rpc auth and spawn guards", () => {
     process.env.GM_REPO_ROOT = root;
     process.env.GM_ARCH = "v02";
     fs.mkdirSync(process.env.GM_PROJECTS_DIR, { recursive: true });
+    // N3a: the token now ships inside the daemon-served index.html.
+    const uiDir = path.join(root, "packages", "gm-ui", "dist");
+    fs.mkdirSync(uiDir, { recursive: true });
+    fs.writeFileSync(
+      path.join(uiDir, "index.html"),
+      "<!doctype html><html><head><title>t</title></head><body><div id=\"root\"></div></body></html>",
+      "utf8"
+    );
     server = createApp();
     await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", () => resolve()));
     port = (server.address() as AddressInfo).port;
@@ -232,6 +243,142 @@ describe("rpc auth and spawn guards", () => {
     expect(JSON.parse(res.body).ok).toBe(true);
   });
 
+  test("N3b: MCP token is denied every real-state / spawn / elevation write", async () => {
+    const denied: Array<[string, Record<string, unknown>]> = [
+      [RPC.state.restore, { projectId: "demo", seq: 1 }],
+      [RPC.state.undo, { projectId: "demo" }],
+      [RPC.state.redo, { projectId: "demo" }],
+      [RPC.state.taskPut, { projectId: "demo", task: {} }],
+      [RPC.state.snapshot, { projectId: "demo" }],
+      [RPC.state.eventsAppend, { projectId: "demo", type: "x" }],
+      [RPC.state.advance, { projectId: "demo" }],
+      [RPC.fs.write, { ref: { root: "project", projectId: "demo", path: "pwn.txt" }, content: "x" }],
+      [RPC.fs.mkdir, { ref: { root: "project", projectId: "demo", path: "pwn" } }],
+      [RPC.fs.rm, { ref: { root: "project", projectId: "demo", path: "hello.txt" } }],
+      [
+        RPC.fs.copy,
+        {
+          from: { root: "project", projectId: "demo", path: "hello.txt" },
+          to: { root: "work", projectId: "demo", runId: "m1", path: "stolen.txt" }
+        }
+      ],
+      [RPC.proc.exec, { cmd: "node", args: ["--version"] }],
+      [RPC.proc.spawn, { cmd: "node", args: ["--version"] }],
+      [RPC.proc.poll, { jobId: "x" }],
+      [RPC.proc.kill, { jobId: "x" }],
+      [RPC.proc.logs, { jobId: "x" }],
+      [RPC.work.discard, { projectId: "demo", runId: "m1" }],
+      [RPC.hermes.run, { projectId: "demo", prompt: "x" }],
+      [RPC.auth.tcb.status, {}],
+      [RPC.auth.tcb.ensure, {}],
+      [RPC.sys.agentProvision, {}]
+    ];
+    for (const [method, params] of denied) {
+      const res = await post(port, body(method, params), { "X-GM-Token": mcpToken });
+      const json = JSON.parse(res.body);
+      expect({ method, ok: json.ok, code: json.error?.code }).toEqual({
+        method,
+        ok: false,
+        code: "E_FORBIDDEN"
+      });
+    }
+  });
+
+  test("N3b: MCP token keeps work/read-only capability (including cageApply)", async () => {
+    const ui = { "X-GM-Token": token };
+    const html = '<!doctype html><html><body><main id="app">hello</main></body></html>\n';
+    await post(
+      port,
+      body(RPC.fs.mkdir, { ref: { root: "project", projectId: "demo", path: "." } }),
+      ui
+    );
+    await post(
+      port,
+      body(RPC.fs.write, {
+        ref: { root: "project", projectId: "demo", path: "index.html" },
+        content: html
+      }),
+      ui
+    );
+    await post(
+      port,
+      body(RPC.fs.write, {
+        ref: { root: "project", projectId: "demo", path: "hello.txt" },
+        content: "hi"
+      }),
+      ui
+    );
+    await post(port, body(RPC.work.create, { projectId: "demo", runId: "m1" }), ui);
+    await post(port, body(RPC.work.create, { projectId: "demo", runId: "m2" }), ui);
+
+    const allowed: Array<[string, Record<string, unknown>]> = [
+      [RPC.fs.stat, { ref: { root: "project", projectId: "demo", path: "hello.txt" } }],
+      [RPC.fs.list, { ref: { root: "project", projectId: "demo", path: "." } }],
+      [RPC.fs.read, { ref: { root: "project", projectId: "demo", path: "hello.txt" } }],
+      [
+        RPC.fs.write,
+        { ref: { root: "work", projectId: "demo", runId: "m1", path: "w.txt" }, content: "w" }
+      ],
+      [RPC.fs.mkdir, { ref: { root: "work", projectId: "demo", runId: "m1", path: "sub" } }],
+      [
+        RPC.fs.write,
+        {
+          ref: { root: "work", projectId: "demo", runId: "m1", path: "sub/x.txt" },
+          content: "x"
+        }
+      ],
+      [
+        RPC.fs.copy,
+        {
+          from: { root: "work", projectId: "demo", runId: "m1", path: "sub" },
+          to: { root: "work", projectId: "demo", runId: "m1", path: "sub2" }
+        }
+      ],
+      [RPC.fs.rm, { ref: { root: "work", projectId: "demo", runId: "m1", path: "w.txt" } }],
+      [RPC.work.create, { projectId: "demo", runId: "m3" }],
+      [RPC.work.diff, { projectId: "demo", runId: "m1" }],
+      [RPC.work.list, { projectId: "demo" }],
+      [RPC.state.checkpoints, { projectId: "demo" }],
+      [RPC.state.taskGet, { projectId: "demo" }],
+      [RPC.state.eventsList, { projectId: "demo" }],
+      [RPC.hermes.status, {}],
+      [RPC.sys.health, {}],
+      [RPC.sys.describe, {}],
+      [
+        RPC.work.cageApply,
+        {
+          projectId: "demo",
+          runId: "m2",
+          spec: {
+            scope: ["index.html"],
+            mechanismPaths: [],
+            dependenciesLocked: true,
+            runtime: { path: "index.html", selector: "#app" }
+          },
+          patch: {
+            files: [
+              {
+                path: "index.html",
+                content:
+                  '<!doctype html><html><body><main id="app">world</main></body></html>\n'
+              }
+            ]
+          }
+        }
+      ]
+    ];
+
+    for (const [method, params] of allowed) {
+      const res = await post(port, body(method, params), { "X-GM-Token": mcpToken });
+      const json = JSON.parse(res.body);
+      expect({ method, ok: json.ok, code: json.error?.code }).toEqual({
+        method,
+        ok: true,
+        code: undefined
+      });
+    }
+  });
+
   test("N4: node preload flags are rejected", async () => {
     for (const args of [
       ["-r", "./x.js"],
@@ -251,6 +398,36 @@ describe("rpc auth and spawn guards", () => {
       "X-GM-Token": token
     });
     expect(JSON.parse(res.body).error.code).toBe("E_SPAWN_DENIED");
+  });
+
+  test("N4: node --run is rejected", async () => {
+    const res = await post(port, body("proc.exec", { cmd: "node", args: ["--run", "build"] }), {
+      "X-GM-Token": token
+    });
+    expect(JSON.parse(res.body).error.code).toBe("E_SPAWN_DENIED");
+  });
+
+  test("N4: NODE_OPTIONS / NODE_PATH overrides are stripped from the child", async () => {
+    const script = path.join(root, "print-node-env.cjs");
+    fs.writeFileSync(
+      script,
+      "process.stdout.write(JSON.stringify({nodeOptions: process.env.NODE_OPTIONS ?? null, nodePath: process.env.NODE_PATH ?? null}));\n",
+      "utf8"
+    );
+    const res = await post(
+      port,
+      body("proc.exec", {
+        cmd: "node",
+        args: [script],
+        env: { NODE_OPTIONS: "-r ./evil.cjs", NODE_PATH: "C:\\evil" }
+      }),
+      { "X-GM-Token": token }
+    );
+    const json = JSON.parse(res.body);
+    expect(json.ok).toBe(true);
+    const seen = JSON.parse(json.result.stdout);
+    expect(seen.nodeOptions).toBeNull();
+    expect(seen.nodePath).toBeNull();
   });
 
   test("N5: fs.write requires a string content", async () => {
@@ -284,18 +461,48 @@ describe("rpc auth and spawn guards", () => {
     expect(JSON.parse(res.body).error.code).toBe("E_BAD_REQUEST");
   });
 
-  test("loopback origin whitelist blocks DNS-rebinding Host==Origin (#4)", async () => {
+  test("N3a: MCP token cannot exchange itself for a UI token via /api/session", async () => {
     const res = await rawRequest(port, {
       method: "POST",
       path: "/api/session",
+      headers: { "X-GM-Token": mcpToken, "Content-Type": "application/json" },
+      body: "{}"
+    });
+    expect(res.status).toBe(404);
+    expect(res.body).not.toContain(token);
+    expect(JSON.parse(res.body).token).toBeUndefined();
+  });
+
+  test("N3a: /api/session is not a token endpoint for any method", async () => {
+    const withToken = await rawRequest(port, {
+      method: "GET",
+      path: "/api/session",
+      headers: { "X-GM-Token": mcpToken }
+    });
+    expect(withToken.status).toBe(404);
+    const bare = await rawRequest(port, { method: "GET", path: "/api/session" });
+    expect(bare.status).toBe(404);
+  });
+
+  test("N3a: the daemon-served page carries the UI token and it can call RPC", async () => {
+    const page = await rawRequest(port, { method: "GET", path: "/" });
+    expect(page.status).toBe(200);
+    const match = /window\.__GM_TOKEN__\s*=\s*"([^"]+)"/.exec(page.body);
+    expect(match).toBeTruthy();
+    const pageToken = match ? match[1] : "";
+    expect(pageToken).toBe(token);
+    expect(page.body).toContain("window.__GM_PROTOCOL_VERSION__");
+    const res = await post(port, body("sys.health"), { "X-GM-Token": pageToken });
+    expect(JSON.parse(res.body).ok).toBe(true);
+  });
+
+  test("loopback origin whitelist blocks DNS-rebinding Host==Origin (#4)", async () => {
+    const res = await rawRequest(port, {
+      method: "POST",
+      path: "/api/rpc",
       headers: { Origin: "http://evil.com", Host: "evil.com" }
     });
     expect(res.status).toBe(403);
-  });
-
-  test("/api/session no longer hands the token to a bare GET", async () => {
-    const res = await rawRequest(port, { method: "GET", path: "/api/session" });
-    expect(res.status).toBe(405);
   });
 
   test("/api/stream requires a token (#16)", async () => {

@@ -170,18 +170,6 @@ const TOOLS: McpTool[] = [
         spec: objectArg(args, "spec"),
         patch: objectArg(args, "patch")
       })
-  },
-  {
-    name: "state_undo",
-    description: "Undo one checkpoint of the current task.",
-    inputSchema: { type: "object", required: ["projectId"], properties: { projectId: { type: "string" } } },
-    run: (args) => call(RPC.state.undo, { projectId: stringArg(args, "projectId") })
-  },
-  {
-    name: "state_redo",
-    description: "Redo one checkpoint of the current task.",
-    inputSchema: { type: "object", required: ["projectId"], properties: { projectId: { type: "string" } } },
-    run: (args) => call(RPC.state.redo, { projectId: stringArg(args, "projectId") })
   }
 ];
 

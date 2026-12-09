@@ -479,6 +479,49 @@ function countScenarios(files: string[]): number {
   return total;
 }
 
+/**
+ * N6: a `.feature` file existing is not proof that jest executed it. The daemon
+ * only runs the project's test suite, so a feature counts as executed only when
+ * some test source actually loads it (e.g. `loadFeature('.../x.feature')`).
+ * Without that evidence gate #7 must be reported as skipped, never as "passed".
+ */
+function featureLoadedByTests(overlay: string, feature: string): boolean {
+  const base = path.basename(feature);
+  const stack = [overlay];
+  while (stack.length) {
+    const dir = stack.pop() as string;
+    let entries: fs.Dirent[];
+    try {
+      entries = fs.readdirSync(dir, { withFileTypes: true });
+    } catch {
+      continue;
+    }
+    for (const entry of entries) {
+      if (entry.name === "node_modules" || entry.name === ".git") {
+        continue;
+      }
+      const full = path.join(dir, entry.name);
+      if (entry.isDirectory()) {
+        stack.push(full);
+        continue;
+      }
+      if (!/\.(?:c|m)?(?:t|j)sx?$/.test(entry.name)) {
+        continue;
+      }
+      let text = "";
+      try {
+        text = fs.readFileSync(full, "utf8");
+      } catch {
+        continue;
+      }
+      if (/\bloadFeature\b/.test(text) && text.includes(base)) {
+        return true;
+      }
+    }
+  }
+  return false;
+}
+
 function isJestProject(overlay: string, testScript: string): boolean {
   if (/\bjest\b/.test(testScript)) {
     return true;
@@ -572,13 +615,18 @@ function checkTests(overlay: string): CageCheck {
   // N6: judge by the runner's exit code, never by `passed >= scenario count`
   // (the two are different units and a legal project can have fewer tests).
   const ok = result.status === 0 && failed === 0;
+  const executed = features.every((feature) => featureLoadedByTests(overlay, feature));
+  const featureSkipped = ok && !executed;
   const featureNote = features.length
-    ? ".feature 未由 jest 直接执行（由项目自身单测覆盖）"
+    ? executed
+      ? ".feature 已由测试加载执行"
+      : ".feature 未被任何测试加载执行（skipped，未当作通过）"
     : "";
   return {
     id: 7,
     name: CHECK_NAMES[7],
     ok,
+    ...(featureSkipped ? { skipped: true } : {}),
     detail: `场景 ${scenarios}，jest 退出码 ${String(result.status)}，通过 ${passed}，失败 ${failed}${featureNote}`
   };
 }
@@ -730,6 +778,7 @@ export async function cageAndApply(params: {
       key: `cage.check.${check.id}`,
       name: check.name,
       ok: check.ok,
+      skipped: check.skipped === true,
       detail: check.detail
     });
   }

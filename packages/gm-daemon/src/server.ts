@@ -104,6 +104,24 @@ function isWithin(base: string, file: string): boolean {
   return rel === "" || (rel !== ".." && !rel.startsWith(".." + path.sep) && !path.isAbsolute(rel));
 }
 
+/**
+ * N3a: the UI token is injected into the same-origin HTML document instead of
+ * being minted by an HTTP endpoint. A separate `/api/session` that returned the
+ * full-capability token let any local process (including an MCP client) elevate
+ * itself by one POST. Only the page that the daemon itself renders receives the
+ * token; local developers can use `--print-token` or read the token file.
+ */
+function injectSessionBootstrap(html: string): string {
+  const bootstrap =
+    `<script>window.__GM_TOKEN__=${JSON.stringify(ensureToken())};` +
+    `window.__GM_PROTOCOL_VERSION__=${JSON.stringify(GM_PROTOCOL_VERSION)};` +
+    `window.__GM_DEV_ORIGIN__=${JSON.stringify(DEV_ORIGIN)};</script>`;
+  if (/<\/head>/i.test(html)) {
+    return html.replace(/<\/head>/i, `${bootstrap}</head>`);
+  }
+  return `${bootstrap}${html}`;
+}
+
 function serveStatic(req: http.IncomingMessage, res: http.ServerResponse, pathname: string): void {
   const dist = path.resolve(uiDist());
   let relativePath: string;
@@ -131,6 +149,12 @@ function serveStatic(req: http.IncomingMessage, res: http.ServerResponse, pathna
     return;
   }
   const type = CONTENT_TYPES[path.extname(file)] || "application/octet-stream";
+  if (path.basename(file).toLowerCase() === "index.html") {
+    const html = injectSessionBootstrap(fs.readFileSync(file, "utf8"));
+    res.writeHead(200, { "Content-Type": type, "Cache-Control": "no-store" });
+    res.end(html);
+    return;
+  }
   res.writeHead(200, { "Content-Type": type });
   fs.createReadStream(file).pipe(res);
 }
@@ -322,29 +346,11 @@ async function handle(req: http.IncomingMessage, res: http.ServerResponse): Prom
   }
 
   if (pathname === "/api/session") {
-    const origin = req.headers.origin;
-    if (origin && !originAllowed(req, origin)) {
-      sendJson(res, 403, { error: "Origin 不被允许" });
-      return;
-    }
-    // Never hand out the token to a bare GET. A same-origin UI exchanges a
-    // POST so DNS-rebinding pages cannot read it cross-origin (audit #4).
-    //
-    // N9: a one-time nonce challenge is intentionally NOT implemented. The
-    // threat model for V0.2 is "malicious web origin / DNS rebinding", not a
-    // local process already running as the user: such a process can read the
-    // token file (0600) directly, so a nonce would add ceremony without
-    // changing the outcome. Revisit if the token ever leaves the local trust
-    // boundary. See the round-2 fix report.
-    if (req.method !== "POST") {
-      sendJson(res, 405, { error: "请使用 POST 获取会话令牌" });
-      return;
-    }
-    sendJson(res, 200, {
-      token: ensureToken(),
-      protocolVersion: GM_PROTOCOL_VERSION,
-      devOrigin: DEV_ORIGIN
-    });
+    // N3a: this endpoint used to mint the UI token for anyone who could POST to
+    // loopback. It is gone. The token now ships inside the same-origin
+    // index.html (injectSessionBootstrap); keep an explicit 404 so the SPA
+    // fallback never serves that HTML to a token-hunting request either.
+    sendJson(res, 404, { error: "会话令牌不再通过 HTTP 交换" });
     return;
   }
 

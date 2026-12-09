@@ -141,11 +141,17 @@ export function ProjectDetailPanel(props: ProjectDetailProps): JSX.Element {
       </div>
       <h2 style={{ marginTop: 16 }}>事件流</h2>
       <div className="events" data-testid="event-stream">
-        {events.map((event) => (
-          <div key={`${event.seq}-${event.type}`}>
-            #{event.seq} [{event.type}] {new Date(event.ts).toLocaleTimeString()}
-          </div>
-        ))}
+        {events.map((event) => {
+          const detail = event.payload?.detail;
+          const skipped = event.payload?.skipped === true;
+          return (
+            <div key={`${event.seq}-${event.type}`}>
+              #{event.seq} [{event.type}] {new Date(event.ts).toLocaleTimeString()}
+              {skipped ? " [skipped]" : ""}
+              {typeof detail === "string" ? ` · ${detail}` : ""}
+            </div>
+          );
+        })}
       </div>
     </section>
   );

@@ -19,17 +19,27 @@ export interface SessionInfo {
   protocolVersion: string;
 }
 
-export async function loadSession(): Promise<SessionInfo> {
-  // Session token is exchanged over POST (never a bare GET) so a rebinding
-  // attacker page cannot read it (audit #4).
-  const res = await fetch("/api/session", { method: "POST" });
-  if (!res.ok) {
-    throw new Error(`无法获取会话令牌: ${res.status}`);
+declare global {
+  interface Window {
+    __GM_TOKEN__?: string;
+    __GM_PROTOCOL_VERSION__?: string;
+    __GM_DEV_ORIGIN__?: string;
   }
-  const body = (await res.json()) as SessionInfo;
-  token = body.token;
-  protocolVersion = body.protocolVersion || protocolVersion;
-  return body;
+}
+
+export async function loadSession(): Promise<SessionInfo> {
+  // N3a: the daemon injects the UI token into the same-origin index.html; there
+  // is no longer an HTTP endpoint that hands it to arbitrary local callers.
+  if (typeof window === "undefined") {
+    throw new Error("无法获取会话令牌：不在浏览器环境中");
+  }
+  const injected = window.__GM_TOKEN__;
+  if (!injected) {
+    throw new Error("页面未注入会话令牌，请通过 daemon 打开 UI（或使用 --print-token / token 文件）");
+  }
+  token = injected;
+  protocolVersion = window.__GM_PROTOCOL_VERSION__ || protocolVersion;
+  return { token, protocolVersion };
 }
 
 export function getProtocolVersion(): string {

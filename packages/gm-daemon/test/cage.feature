@@ -49,6 +49,11 @@ Feature: Agent 笼子七道检测
     When 执行七道检测
     Then 第 7 道应为通过
 
+  Scenario: ⑨有场景但测试未加载 .feature 时第 7 道标 skipped
+    Given 项目 inherited 下有场景且 jest 能跑但没有任何测试加载该 feature
+    When 执行七道检测
+    Then 第 7 道应为跳过且不阻塞
+
   Scenario: 七道全过才 apply
     Given scope 允许 "index.html" 且页面含 "#app"
     When 经笼子应用 patch

@@ -3,6 +3,7 @@ import * as fs from "node:fs";
 import * as path from "node:path";
 import type { AuthTcbEnsureResult, AuthTcbStatusResult } from "gm-protocol";
 import { teoCredentialsPath } from "./config";
+import { assertSpawnEnv, sanitizeChildEnv } from "./env";
 
 const TCB_ENTRY_HINT =
   "未找到 tcb CLI，可设置 GM_TCB_ENTRY=<tcb 的 js 入口>（通常是 @cloudbase/cli/bin/tcb.js 或 bin/tcb）";
@@ -139,7 +140,9 @@ function runTcb(entry: string, args: string[], timeoutMs = 30000) {
     timeout: timeoutMs,
     windowsHide: true,
     shell: false,
-    env: process.env
+    // N2: credentials travel via CLI args, so the CLI never needs the daemon's
+    // full environment (which may contain GM_TCB_* / GM_TEO_* secrets).
+    env: assertSpawnEnv(sanitizeChildEnv())
   });
 }
 

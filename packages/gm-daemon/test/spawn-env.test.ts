@@ -25,6 +25,8 @@ import { makePatch, runCage } from "../src/cage";
 import { health } from "../src/core";
 // eslint-disable-next-line import/first
 import { hermesStatus } from "../src/hermes";
+// eslint-disable-next-line import/first
+import { tcbStatus } from "../src/tcb";
 
 // N2: four concrete assertions, one per previously-unfiltered spawn site.
 
@@ -170,6 +172,25 @@ describe("child process env sanitation (N2)", () => {
     expect(versionCall).toBeTruthy();
     assertNoSecret(versionCall?.options.env);
     fs.rmSync(stubDir, { recursive: true, force: true });
+  });
+
+  test("tcb CLI does not inherit credentials (N2 residual)", () => {
+    const stubDir = fs.mkdtempSync(path.join(os.tmpdir(), "gm-tcb-stub-"));
+    const stub = path.join(stubDir, "tcb.cjs");
+    fs.writeFileSync(stub, "process.stdout.write('env list ok');\n", "utf8");
+    process.env.GM_TCB_ENTRY = stub;
+    try {
+      const status = tcbStatus();
+      expect(status.available).toBe(true);
+      const tcbCall = capture(spawnSyncMock).find((call) =>
+        call.args.some((arg) => String(arg) === "env")
+      );
+      expect(tcbCall).toBeTruthy();
+      assertNoSecret(tcbCall?.options.env);
+    } finally {
+      delete process.env.GM_TCB_ENTRY;
+      fs.rmSync(stubDir, { recursive: true, force: true });
+    }
   });
 
   test("core.probeHermes exec does not inherit credentials", async () => {

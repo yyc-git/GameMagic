@@ -9,6 +9,13 @@ if (process.argv.includes("--version")) {
   process.exit(0);
 }
 
+if (process.argv.includes("--print-token")) {
+  // N3a: local developers obtain the UI token from the foreground process or
+  // the 0600 token file, never from an unauthenticated HTTP endpoint.
+  console.log(ensureToken());
+  process.exit(0);
+}
+
 const port = serverPort();
 const server = createApp();
 ensureToken();

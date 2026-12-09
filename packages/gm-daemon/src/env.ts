@@ -55,8 +55,20 @@ const EXTRA_ALLOWED = [
 
 const FORBIDDEN_NAME = /(SECRET|KEY|TOKEN|CREDENTIAL|PASSWORD)/i;
 
+/**
+ * N4: these variables are not credentials, but they let a caller re-open the
+ * arbitrary-code channel that `assertNodeArgs` closes (`NODE_OPTIONS=-r ...`
+ * preloads a module; `NODE_PATH` changes module resolution). They are always
+ * dropped from child env, including explicit per-call overrides.
+ */
+const DANGEROUS_ENV = new Set(["NODE_OPTIONS", "NODE_PATH"]);
+
 export function isForbiddenEnvName(name: string): boolean {
   return FORBIDDEN_NAME.test(name);
+}
+
+export function isDangerousEnvName(name: string): boolean {
+  return DANGEROUS_ENV.has(name.toUpperCase());
 }
 
 /**
@@ -90,14 +102,18 @@ export function sanitizeChildEnv(overrides?: Record<string, string>): NodeJS.Pro
     if (value === undefined) {
       continue;
     }
-    if (!allowed.has(key) || isForbiddenEnvName(key)) {
+    if (!allowed.has(key) || isForbiddenEnvName(key) || isDangerousEnvName(key)) {
       continue;
     }
     out[key] = value;
   }
   if (overrides) {
     for (const [key, value] of Object.entries(overrides)) {
-      if (!/^[A-Za-z_][A-Za-z0-9_]*$/.test(key) || isForbiddenEnvName(key)) {
+      if (
+        !/^[A-Za-z_][A-Za-z0-9_]*$/.test(key) ||
+        isForbiddenEnvName(key) ||
+        isDangerousEnvName(key)
+      ) {
         continue;
       }
       out[key] = value;

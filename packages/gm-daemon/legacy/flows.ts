@@ -4,6 +4,7 @@ import * as path from "node:path";
 import { pathToFileURL } from "node:url";
 import { listCheckpoints } from "gm-kernel";
 import { resolveTcbEntry, TCB_ENTRY_HINT, tcbEnsure } from "../src/tcb";
+import { assertSpawnEnv, sanitizeChildEnv } from "../src/env";
 
 /**
  * V0.1 legacy flows. Kept only to serve `GM_ARCH=v01` for one transition
@@ -148,7 +149,9 @@ export async function run(ctx: LegacyContext): Promise<{ url: string; pid?: numb
   for (let port = 43200; port < 43210; port += 1) {
     const child = spawn(process.execPath, [entry], {
       cwd: ctx.projectDir,
-      env: { ...process.env, PORT: String(port) },
+      // N2: v01 legacy is still a spawn site; never hand the daemon's full env
+      // (and its credentials) to the generated server.
+      env: assertSpawnEnv(sanitizeChildEnv({ PORT: String(port) })),
       stdio: "ignore",
       windowsHide: true,
       shell: false
@@ -215,7 +218,9 @@ export async function ship(ctx: LegacyContext): Promise<{
     shell: false,
     encoding: "utf8",
     timeout: 120000,
-    windowsHide: true
+    windowsHide: true,
+    // N2: same rule as the canonical flows — filtered env, never process.env.
+    env: assertSpawnEnv(sanitizeChildEnv())
   });
   if (result.status === 0) {
     const url = `https://${envId}.tcloudbaseapp.com${target}`;

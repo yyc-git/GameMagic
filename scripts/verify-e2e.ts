@@ -80,6 +80,13 @@ async function main(): Promise<void> {
   if (!page.ok || !html.includes('<div id="root">')) {
     fail("UI shell is not served at /");
   }
+  // N3a: the UI token now ships inside the same-origin HTML; /api/session is
+  // no longer a token-minting endpoint.
+  const tokenMatch = /window\.__GM_TOKEN__\s*=\s*"([^"]+)"/.exec(html);
+  if (!tokenMatch) {
+    fail("UI shell does not carry an injected session token");
+  }
+  const pageToken = tokenMatch[1];
 
   const mods = (await fetch(base + "/api/mods").then((res) => res.json())) as {
     id: string;
@@ -93,18 +100,15 @@ async function main(): Promise<void> {
   if (!bundle.ok) {
     fail(`module bundle ${newGame.entryUrl} not served`);
   }
-  const session = (await fetch(base + "/api/session", { method: "POST" }).then((res) =>
-    res.json()
-  )) as { token: string };
   const rpc = await fetch(base + "/api/rpc", {
     method: "POST",
-    headers: { "Content-Type": "application/json", "X-GM-Token": session.token },
+    headers: { "Content-Type": "application/json", "X-GM-Token": pageToken },
     body: JSON.stringify({ v: 1, id: "e2e", modId: "test", method: "sys.health", params: {} })
   }).then((res) => res.json());
   if (!rpc.ok) {
     fail("RPC sys.health failed");
   }
-  console.log("PASS e2e: UI shell, /api/mods, module bundle, /api/session, RPC sys.health");
+  console.log("PASS e2e: UI shell (injected token), /api/mods, module bundle, RPC sys.health");
 }
 
 main()
