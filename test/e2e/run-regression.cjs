@@ -18,6 +18,8 @@ const injected = [
   "--scenarios-dir", path.join(here, "scenarios"),
   "--runner", path.join(here, "e2e-runner.cjs"),
   "--cwd", path.resolve(here, "..", ".."),
+  // 预览服务在 43200-43209 递增起；跑前跑后都清理，防残留服务污染下一次
+  "--teardown-ports", "43200-43209",
   ...passthrough
 ];
 
