@@ -177,13 +177,11 @@ export function ProjectListPanel(props: ProjectListProps): JSX.Element {
             </button>
             <button
               className="secondary"
-              disabled={busy}
-              onClick={(event) => {
-                event.stopPropagation();
-                props.onDeploy(project.id);
-              }}
+              disabled
+              title="部署将在后续版本提供（当前版本暂不开放）"
+              data-testid={`deploy-disabled-${project.id}`}
             >
-              部署
+              部署（暂未开放）
             </button>
           </div>
         </div>
