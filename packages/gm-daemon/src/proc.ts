@@ -91,14 +91,19 @@ function assertNodeArgs(args: string[], cwdBase: string): void {
     // No positional script (e.g. `node --version`): harmless.
     return;
   }
-  if (!/\.(?:c|m)?js$/i.test(script)) {
+  const resolved = path.isAbsolute(script) ? path.resolve(script) : path.resolve(cwdBase, script);
+  // Trusted tools are resolved by name to extensionless npm bin scripts
+  // (e.g. `@cloudbase/cli/bin/tcb`), so the extension rule must not apply to
+  // them — the allow-list itself is the authorization. Checking the extension
+  // first denied `node <...>/bin/tcb` and broke every deploy (2026-12-09).
+  const trusted = isTrustedNodeScript(resolved);
+  if (!trusted && !/\.(?:c|m)?js$/i.test(script)) {
     fail("E_SPAWN_DENIED", `node 只允许执行 .js/.mjs/.cjs 脚本: ${script}`);
   }
-  const resolved = path.isAbsolute(script) ? path.resolve(script) : path.resolve(cwdBase, script);
   const allowed =
+    trusted ||
     isWithin(cwdBase, resolved) ||
-    isWithin(repoRoot(), resolved) ||
-    isTrustedNodeScript(resolved);
+    isWithin(repoRoot(), resolved);
   if (!allowed) {
     fail("E_SPAWN_DENIED", "node 脚本必须位于允许的目录内");
   }

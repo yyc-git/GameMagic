@@ -142,12 +142,16 @@ export function resolveHermesCommand(extra: string[] = []): HermesCommand {
 export function hermesStatus(): HermesStatus {
   // `spawnSync` below blocks the event loop (~5s on this machine), and the UI
   // polls sys.health. Cache the probe so repeated health checks stay cheap.
+  // NEVER cache a negative result: a transient probe failure would otherwise
+  // keep reporting `available:false` for the whole TTL, and `hermes.run` turns
+  // that into `hermes_missing` — a false failure the user cannot recover from
+  // without restarting the daemon (2026-12-09 真机实测).
   const cached = hermesStatusCache;
-  if (cached && Date.now() - cached.at < HERMES_STATUS_TTL_MS) {
+  if (cached && cached.value.available && Date.now() - cached.at < HERMES_STATUS_TTL_MS) {
     return cached.value;
   }
   const value = probeHermesStatus();
-  hermesStatusCache = { at: Date.now(), value };
+  hermesStatusCache = value.available ? { at: Date.now(), value } : null;
   return value;
 }
 
