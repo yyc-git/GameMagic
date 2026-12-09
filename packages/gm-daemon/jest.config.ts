@@ -5,6 +5,7 @@ const config: Config = {
   testEnvironment: "node",
   // Real child processes (tsc / jest / hermes stubs / playwright) are heavier
   // than the 5s default; match the root project's timeout.
+  // 不放宽到 180s：真正的卡死应该在 60s 内暴露，而不是让测试等 3 分钟。
   testTimeout: 60000,
   testMatch: ["<rootDir>/test/**/*.test.ts", "<rootDir>/test/**/*.steps.ts"],
   moduleNameMapper: {
