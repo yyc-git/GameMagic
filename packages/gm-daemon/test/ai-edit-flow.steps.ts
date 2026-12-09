@@ -501,4 +501,76 @@ defineFeature(feature, (test) => {
       expect(gate2?.payload.ok).toBe(true);
     });
   });
+
+  // N1 positive: a real deletion is a first-class patch entry and runs through
+  // all seven gates before it is written to the real project.
+  test("删除路径正常走完七道", ({ given, when, then, and }) => {
+    background(given);
+    let runId = "";
+    let result: any = null;
+
+    given(/^work 副本删除了 "([^"]+)"$/, async (file: string) => {
+      const created = await api.rpc<{ runId: string }>(RPC.work.create, { projectId: "demo" });
+      runId = created.runId;
+      const target = path.join(workDir(runId), file);
+      expect(fs.existsSync(target)).toBe(true);
+      fs.rmSync(target, { force: true });
+    });
+
+    when(/^调用 flow-ai-edit\.apply 应用$/, async () => {
+      result = await aiEditApply(makeContext(api, { id: "demo", name: "demo" }), runId);
+    });
+
+    then(/^返回的 checks 应包含第 1 到第 7 道且全部通过$/, () => {
+      expect(result.ok).toBe(true);
+      expect(result.checks.map((check: CageCheck) => check.id)).toEqual([1, 2, 3, 4, 5, 6, 7]);
+      expect(result.checks.every((check: CageCheck) => check.ok)).toBe(true);
+    });
+
+    and(/^真项目应删除该文件$/, () => {
+      expect(fs.existsSync(path.join(projectDir(), "README.md"))).toBe(false);
+    });
+  });
+
+  // #2 mutation lock: the production apply path declares `paths` as scope while
+  // the patch still carries every work-copy change. If gate #2 is neutered to
+  // "always ok", evil.txt lands in the real project and this test goes red.
+  test("生产 apply 越界被第 2 道拦下", ({ given, when, then, and }) => {
+    background(given);
+    let runId = "";
+    let result: any = null;
+
+    given(/^work 副本同时修改了 index\.html 与 evil\.txt$/, async () => {
+      const created = await api.rpc<{ runId: string }>(RPC.work.create, { projectId: "demo" });
+      runId = created.runId;
+      const read = await api.rpc<{ content: string }>(RPC.fs.read, {
+        ref: { root: "work", projectId: "demo", runId, path: "index.html" }
+      });
+      await api.rpc(RPC.fs.write, {
+        ref: { root: "work", projectId: "demo", runId, path: "index.html" },
+        content: read.content.replace("</main>", '<div id="scoped">ok</div></main>')
+      });
+      await api.rpc(RPC.fs.write, {
+        ref: { root: "work", projectId: "demo", runId, path: "evil.txt" },
+        content: "should never be applied"
+      });
+    });
+
+    when(/^调用 flow-ai-edit\.apply 只应用 "([^"]+)"$/, async (only: string) => {
+      result = await aiEditApply(makeContext(api, { id: "demo", name: "demo" }), runId, [only]);
+    });
+
+    then(/^结果应被第 2 道拦下$/, () => {
+      expect(result.ok).toBe(false);
+      expect(result.blockedAt).toBe(2);
+      const gate2 = result.checks.find((check: CageCheck) => check.id === 2);
+      expect(gate2).toBeTruthy();
+      expect(gate2?.ok).toBe(false);
+      expect(gate2?.detail).toContain("scope 外");
+    });
+
+    and(/^真项目不应出现 evil\.txt$/, () => {
+      expect(fs.existsSync(path.join(projectDir(), "evil.txt"))).toBe(false);
+    });
+  });
 });

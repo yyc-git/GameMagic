@@ -22,9 +22,20 @@ import type {
   RunResult,
   ShipResult
 } from "gm-shared";
-import { DAEMON_VERSION, moduleRoots, META_DIR, projectsRoot, templateDir } from "./config";
+import { arch, DAEMON_VERSION, moduleRoots, META_DIR, projectsRoot, templateDir } from "./config";
+import { assertSpawnEnv, sanitizeChildEnv } from "./env";
 import { detectAgent } from "../../gm-agent/src/index";
-import * as legacyFlows from "../legacy/flows";
+
+type LegacyFlows = typeof import("../legacy/flows");
+
+/**
+ * N7: legacy v0.1 flows are loaded only when arch() is v01. Under the default
+ * v02 architecture the module is never required, so it is not linked at all.
+ */
+function legacyFlows(): LegacyFlows {
+  // eslint-disable-next-line @typescript-eslint/no-var-requires
+  return require("../legacy/flows") as LegacyFlows;
+}
 
 interface SseClient {
   write: (chunk: string) => void;
@@ -76,7 +87,10 @@ export function killChildren(): void {
   for (const child of children) {
     try {
       if (process.platform === "win32" && child.pid) {
-        spawnSync("taskkill", ["/PID", String(child.pid), "/T", "/F"], { windowsHide: true });
+        spawnSync("taskkill", ["/PID", String(child.pid), "/T", "/F"], {
+          windowsHide: true,
+          env: assertSpawnEnv(sanitizeChildEnv())
+        });
       } else {
         child.kill();
       }
@@ -243,21 +257,28 @@ function invokeLegacyModule(action: string, data: {
   name?: string;
   requirement?: string;
 }): Promise<unknown> {
+  if (arch() !== "v01") {
+    return Promise.reject(new Error("v0.2 架构不加载 legacy 流程"));
+  }
   const context = buildContext(data);
+  const flows = legacyFlows();
   if (action === "create") {
-    return Promise.resolve(legacyFlows.create(context as never));
+    return Promise.resolve(flows.create(context as never));
   }
   if (action === "run") {
-    return Promise.resolve(legacyFlows.run(context as never));
+    return Promise.resolve(flows.run(context as never));
   }
   if (action === "ship") {
-    return Promise.resolve(legacyFlows.ship(context as never));
+    return Promise.resolve(flows.ship(context as never));
   }
   throw new Error(`未找到流程模组: ${action}`);
 }
 
 export function flowRoute(action: string): string | null {
-  return legacyFlows.routeFor(action);
+  if (arch() !== "v01") {
+    return null;
+  }
+  return legacyFlows().routeFor(action);
 }
 
 function recordCreateError(projectId: string | null, message: string): void {
@@ -390,7 +411,8 @@ function probeHermes(): Promise<HermesStatus> {
   return new Promise((resolve) => {
     exec(
       "hermes --version",
-      { timeout: 5000, windowsHide: true },
+      // The probe spawns the agent binary; strip credentials (audit N2).
+      { timeout: 5000, windowsHide: true, env: assertSpawnEnv(sanitizeChildEnv()) },
       (err, stdout) => {
         if (err) {
           resolve({ available: false, version: "" });

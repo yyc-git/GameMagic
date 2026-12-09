@@ -3,6 +3,9 @@ import type { Config } from "jest";
 const config: Config = {
   rootDir: __dirname,
   testEnvironment: "node",
+  // Real child processes (tsc / jest / hermes stubs / playwright) are heavier
+  // than the 5s default; match the root project's timeout.
+  testTimeout: 60000,
   testMatch: ["<rootDir>/test/**/*.test.ts", "<rootDir>/test/**/*.steps.ts"],
   moduleNameMapper: {
     "^gm-protocol$": "<rootDir>/../gm-protocol/src/index.ts",

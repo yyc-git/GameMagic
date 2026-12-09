@@ -145,9 +145,24 @@ export function agentCommand(entry: string, extra: string[] = []): Command {
   return { cmd: entry, args: extra, shell: false };
 }
 
+const FORBIDDEN_CHILD_ENV = /(SECRET|KEY|TOKEN|CREDENTIAL|PASSWORD)/i;
+
+/** Minimal credential strip for probes spawned outside the daemon package. */
+function sanitizedChildEnv(): NodeJS.ProcessEnv {
+  const out: NodeJS.ProcessEnv = {};
+  for (const [key, value] of Object.entries(process.env)) {
+    if (value === undefined || FORBIDDEN_CHILD_ENV.test(key)) {
+      continue;
+    }
+    out[key] = value;
+  }
+  return out;
+}
+
 export function readAgentVersion(entry: string): string {
   const command = agentCommand(entry, ["--version"]);
   const result = spawnSync(command.cmd, command.args, {
+    env: sanitizedChildEnv(),
     encoding: "utf8",
     timeout: 8000,
     windowsHide: true,
@@ -252,27 +267,33 @@ export async function downloadToFile(url: string, target: string): Promise<strin
   return hash.digest("hex");
 }
 
-function psQuote(value: string): string {
-  // PowerShell single-quoted literals escape a single quote by doubling it.
-  return `'${value.replace(/'/g, "''")}'`;
-}
-
 function extractArchive(archive: string, destination: string): void {
   fs.mkdirSync(destination, { recursive: true });
   if (/\.zip$/i.test(archive)) {
     if (process.platform === "win32") {
-      const result = spawnSync(
-        "powershell",
+      // N8: never build a PowerShell command-string. Write a tiny script and
+      // pass the archive/destination as a real argument array (`-File`), so
+      // paths with quotes or metacharacters stay literal.
+      const script = path.join(agentTempDir(), "expand-archive.ps1");
+      fs.writeFileSync(
+        script,
         [
-          "-NoProfile",
-          "-NonInteractive",
-          "-Command",
-          `Expand-Archive -LiteralPath ${psQuote(archive)} -DestinationPath ${psQuote(destination)} -Force`
-        ],
-        { windowsHide: true, encoding: "utf8", shell: false }
+          "param([string]$Archive, [string]$Destination)",
+          "Expand-Archive -LiteralPath $Archive -DestinationPath $Destination -Force"
+        ].join("\n"),
+        "utf8"
       );
-      if (result.status !== 0) {
-        throw new Error(`解压失败: ${result.stderr || result.status}`);
+      try {
+        const result = spawnSync(
+          "powershell",
+          ["-NoProfile", "-NonInteractive", "-File", script, archive, destination],
+          { windowsHide: true, encoding: "utf8", shell: false, env: sanitizedChildEnv() }
+        );
+        if (result.status !== 0) {
+          throw new Error(`解压失败: ${result.stderr || result.status}`);
+        }
+      } finally {
+        fs.rmSync(script, { force: true });
       }
       return;
     }
@@ -281,7 +302,8 @@ function extractArchive(archive: string, destination: string): void {
   if (/\.(tar\.gz|tgz)$/i.test(archive)) {
     const result = spawnSync("tar", ["-xzf", archive, "-C", destination], {
       windowsHide: true,
-      encoding: "utf8"
+      encoding: "utf8",
+      env: sanitizedChildEnv()
     });
     if (result.status !== 0) {
       throw new Error(`解压失败: ${result.stderr || result.status}`);

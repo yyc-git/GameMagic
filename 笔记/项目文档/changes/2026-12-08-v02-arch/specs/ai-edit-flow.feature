@@ -90,3 +90,15 @@ Feature: hermes 副本编辑到 patch 应用
     When 调用 flow-ai-edit.apply 应用
     Then 返回的 checks 应包含第 1 到第 7 道且全部通过
     And 真项目应写入 AI 修改后的文本
+
+  Scenario: 删除路径正常走完七道
+    Given work 副本删除了 "README.md"
+    When 调用 flow-ai-edit.apply 应用
+    Then 返回的 checks 应包含第 1 到第 7 道且全部通过
+    And 真项目应删除该文件
+
+  Scenario: 生产 apply 越界被第 2 道拦下
+    Given work 副本同时修改了 index.html 与 evil.txt
+    When 调用 flow-ai-edit.apply 只应用 "index.html"
+    Then 结果应被第 2 道拦下
+    And 真项目不应出现 evil.txt

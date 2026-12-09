@@ -39,10 +39,10 @@ Feature: Agent 笼子七道检测
     When 执行七道检测
     Then 卡在第 6 道
 
-  Scenario: ⑦回归场景存在但无执行器被拒
+  Scenario: ⑦回归场景存在但无 test 脚本时标注 skipped
     Given 项目 inherited 下有一个场景但没有 test 脚本
     When 执行七道检测
-    Then 卡在第 7 道
+    Then 第 7 道应为跳过且不阻塞
 
   Scenario: ⑧有场景且有 test 脚本时第 7 道通过
     Given 项目 inherited 下有一个场景且有可执行的 test 脚本

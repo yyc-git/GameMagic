@@ -13,7 +13,7 @@ import type {
 } from "gm-protocol";
 import { DEFAULT_HERMES_TIMEOUT_MS } from "gm-protocol";
 import { hermesDbPath } from "./config";
-import { sanitizeChildEnv } from "./env";
+import { assertSpawnEnv, sanitizeChildEnv } from "./env";
 import { emitEvent } from "./core";
 import { RpcFailure } from "./errors";
 import { workCreate, workDiff } from "./work";
@@ -130,6 +130,8 @@ export function resolveHermesCommand(extra: string[] = []): HermesCommand {
 export function hermesStatus(): HermesStatus {
   const command = resolveHermesCommand(["--version"]);
   const result = spawnSync(command.cmd, command.args, {
+    // `--version` still spawns the agent binary; never hand it cloud creds.
+    env: assertSpawnEnv(sanitizeChildEnv()),
     encoding: "utf8",
     timeout: 8000,
     windowsHide: true,
@@ -224,7 +226,10 @@ function sleep(ms: number): Promise<void> {
 function killTree(child: ReturnType<typeof spawn>): void {
   try {
     if (process.platform === "win32" && child.pid) {
-      spawnSync("taskkill", ["/PID", String(child.pid), "/T", "/F"], { windowsHide: true });
+      spawnSync("taskkill", ["/PID", String(child.pid), "/T", "/F"], {
+        windowsHide: true,
+        env: assertSpawnEnv(sanitizeChildEnv())
+      });
     } else {
       child.kill("SIGKILL");
     }

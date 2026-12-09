@@ -2,8 +2,13 @@ import type { IncomingMessage, ServerResponse } from "node:http";
 import type { ErrorCode } from "gm-protocol";
 import { GM_PROTOCOL_VERSION, RPC } from "gm-protocol";
 import { fail, isRpcFailure, RpcFailure } from "./errors";
-import { dispatch } from "./rpc";
-import { ensureToken, tokenValid } from "./token";
+import { dispatch as dispatchRpc } from "./rpc";
+import { ensureMcpToken, tokenValid } from "./token";
+
+/** Every MCP tool runs under the restricted agent principal (audit N3). */
+function call(method: string, params: Record<string, unknown>): Promise<unknown> {
+  return dispatchRpc(method, params, "mcp");
+}
 
 /**
  * D21: hermes is an MCP client. This is a minimal Streamable-HTTP JSON-RPC 2.0
@@ -66,13 +71,13 @@ const TOOLS: McpTool[] = [
     name: "fs_read",
     description: "Read a UTF-8 file inside a whitelisted root.",
     inputSchema: { type: "object", required: ["ref"], properties: { ref: refSchema() } },
-    run: (args) => dispatch(RPC.fs.read, { ref: objectArg(args, "ref") })
+    run: (args) => call(RPC.fs.read, { ref: objectArg(args, "ref") })
   },
   {
     name: "fs_list",
     description: "List a directory inside a whitelisted root.",
     inputSchema: { type: "object", required: ["ref"], properties: { ref: refSchema() } },
-    run: (args) => dispatch(RPC.fs.list, { ref: objectArg(args, "ref") })
+    run: (args) => call(RPC.fs.list, { ref: objectArg(args, "ref") })
   },
   {
     name: "fs_write",
@@ -82,8 +87,12 @@ const TOOLS: McpTool[] = [
       required: ["ref", "content"],
       properties: { ref: refSchema(), content: { type: "string" } }
     },
-    run: (args) =>
-      dispatch(RPC.fs.write, { ref: workWritableRef(args), content: String(args.content ?? "") })
+    run: (args) => {
+      if (typeof args.content !== "string") {
+        fail("E_BAD_REQUEST", "参数 content 必须是字符串");
+      }
+      return call(RPC.fs.write, { ref: workWritableRef(args), content: args.content });
+    }
   },
   {
     name: "fs_mkdir",
@@ -94,7 +103,7 @@ const TOOLS: McpTool[] = [
       properties: { ref: refSchema(), recursive: { type: "boolean" } }
     },
     run: (args) =>
-      dispatch(RPC.fs.mkdir, {
+      call(RPC.fs.mkdir, {
         ref: workWritableRef(args),
         recursive: args.recursive !== false
       })
@@ -108,7 +117,7 @@ const TOOLS: McpTool[] = [
       properties: { ref: refSchema(), recursive: { type: "boolean" } }
     },
     run: (args) =>
-      dispatch(RPC.fs.rm, {
+      call(RPC.fs.rm, {
         ref: workWritableRef(args),
         recursive: args.recursive !== false
       })
@@ -122,7 +131,7 @@ const TOOLS: McpTool[] = [
       properties: { projectId: { type: "string" }, runId: { type: "string" } }
     },
     run: (args) =>
-      dispatch(RPC.work.create, {
+      call(RPC.work.create, {
         projectId: stringArg(args, "projectId"),
         ...(typeof args.runId === "string" ? { runId: args.runId } : {})
       })
@@ -136,7 +145,7 @@ const TOOLS: McpTool[] = [
       properties: { projectId: { type: "string" }, runId: { type: "string" } }
     },
     run: (args) =>
-      dispatch(RPC.work.diff, {
+      call(RPC.work.diff, {
         projectId: stringArg(args, "projectId"),
         runId: stringArg(args, "runId")
       })
@@ -155,7 +164,7 @@ const TOOLS: McpTool[] = [
       }
     },
     run: (args) =>
-      dispatch(RPC.work.cageApply, {
+      call(RPC.work.cageApply, {
         projectId: stringArg(args, "projectId"),
         runId: stringArg(args, "runId"),
         spec: objectArg(args, "spec"),
@@ -166,13 +175,13 @@ const TOOLS: McpTool[] = [
     name: "state_undo",
     description: "Undo one checkpoint of the current task.",
     inputSchema: { type: "object", required: ["projectId"], properties: { projectId: { type: "string" } } },
-    run: (args) => dispatch(RPC.state.undo, { projectId: stringArg(args, "projectId") })
+    run: (args) => call(RPC.state.undo, { projectId: stringArg(args, "projectId") })
   },
   {
     name: "state_redo",
     description: "Redo one checkpoint of the current task.",
     inputSchema: { type: "object", required: ["projectId"], properties: { projectId: { type: "string" } } },
-    run: (args) => dispatch(RPC.state.redo, { projectId: stringArg(args, "projectId") })
+    run: (args) => call(RPC.state.redo, { projectId: stringArg(args, "projectId") })
   }
 ];
 
@@ -212,7 +221,9 @@ export async function handleMcp(req: IncomingMessage, res: ServerResponse): Prom
     res.end("method not allowed");
     return;
   }
-  const expected = ensureToken();
+  // N3: /mcp authenticates with the dedicated, restricted MCP token. A UI
+  // token (full /api/rpc capability) is deliberately not accepted here.
+  const expected = ensureMcpToken();
   if (!tokenValid(req, expected)) {
     sendJson(res, 401, rpcError(null, -32001, "缺少或错误的 X-GM-Token"));
     return;

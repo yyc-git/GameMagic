@@ -280,7 +280,7 @@ defineFeature(feature, (test) => {
     });
   });
 
-  test("⑦回归场景存在但无执行器被拒", ({ given, when, then }) => {
+  test("⑦回归场景存在但无 test 脚本时标注 skipped", ({ given, when, then }) => {
     let checks: CageCheck[] = [];
 
     given(/^一个隔离的临时项目 "([^"]+)" 与基础规范$/, (id: string) => {
@@ -312,10 +312,13 @@ defineFeature(feature, (test) => {
       );
     });
 
-    then(/^卡在第 (\d+) 道$/, (id: string) => {
-      const failure = firstFailure(checks);
-      expect(failure?.id).toBe(Number(id));
-      expect(failure?.detail).toContain("test 脚本");
+    then(/^第 7 道应为跳过且不阻塞$/, () => {
+      const testCheck = checks.find((check) => check.id === 7);
+      expect(testCheck).toBeTruthy();
+      expect(testCheck?.ok).toBe(true);
+      expect(testCheck?.skipped).toBe(true);
+      expect(testCheck?.detail).toContain("skipped");
+      expect(testCheck?.detail).toContain("没有 test 脚本");
     });
   });
 
@@ -356,9 +359,15 @@ defineFeature(feature, (test) => {
         ),
         "utf8"
       );
+      // #8 combo case: the test really requires an external module that only
+      // resolves through the overlay's node_modules junction to the repo. If
+      // linkNodeModules is removed, this require throws and gate #7 goes red.
       fs.writeFileSync(
         path.join(dir, "ok.test.js"),
-        "test('ok', () => { expect(1).toBe(1); });\n",
+        [
+          "const pkg = require('jest-cucumber/package.json');",
+          "test('ok', () => { expect(typeof pkg.version).toBe('string'); });"
+        ].join("\n"),
         "utf8"
       );
     });

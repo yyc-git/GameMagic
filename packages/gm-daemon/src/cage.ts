@@ -15,6 +15,7 @@ import type {
 import { PATCH_EXAMPLE, validatePatch } from "gm-protocol";
 import { repoRoot, workRoot } from "./config";
 import { emitEvent } from "./core";
+import { assertSpawnEnv, sanitizeChildEnv } from "./env";
 import { fail } from "./errors";
 import { assertWithin, projectDir } from "./paths";
 import { workApply } from "./work";
@@ -149,10 +150,14 @@ function checkDependencies(spec: CageSpec, patch: Patch, root: string): CageChec
   const problems: string[] = [];
   for (const file of manifests) {
     const rel = normalize(file.path);
+    if (file.delete === true) {
+      problems.push(`${rel} 不能删除`);
+      continue;
+    }
     const oldValue = readJson(path.resolve(root, rel));
     let newValue: Record<string, unknown> | null = null;
     try {
-      newValue = JSON.parse(file.content) as Record<string, unknown>;
+      newValue = JSON.parse(String(file.content)) as Record<string, unknown>;
     } catch {
       problems.push(`${rel} 不是合法 JSON`);
       continue;
@@ -249,8 +254,12 @@ function buildOverlay(projectRoot: string, patch: Patch): string {
   linkNodeModules(projectRoot, dir);
   for (const file of patch.files) {
     const target = assertWithin(dir, normalize(file.path));
+    if (file.delete === true) {
+      fs.rmSync(target, { force: true });
+      continue;
+    }
     fs.mkdirSync(path.dirname(target), { recursive: true });
-    fs.writeFileSync(target, file.content, "utf8");
+    fs.writeFileSync(target, String(file.content ?? ""), "utf8");
   }
   return dir;
 }
@@ -295,6 +304,8 @@ function checkTypes(patch: Patch, overlay: string): CageCheck {
   }
   const result = spawnSync(process.execPath, [tsc, "--noEmit", "-p", config], {
     cwd: overlay,
+    // tsc runs over agent-authored TypeScript: never inherit cloud creds.
+    env: assertSpawnEnv(sanitizeChildEnv()),
     encoding: "utf8",
     timeout: 120000,
     windowsHide: true
@@ -468,6 +479,18 @@ function countScenarios(files: string[]): number {
   return total;
 }
 
+function isJestProject(overlay: string, testScript: string): boolean {
+  if (/\bjest\b/.test(testScript)) {
+    return true;
+  }
+  if (/^vitest\b|^node\b|^mocha\b|^ava\b|^tap\b/.test(testScript.trim())) {
+    return false;
+  }
+  return ["jest.config.js", "jest.config.cjs", "jest.config.mjs", "jest.config.ts"].some((name) =>
+    fs.existsSync(path.join(overlay, name))
+  );
+}
+
 function checkTests(overlay: string): CageCheck {
   const features = listFeatureFiles(overlay);
   if (!features.length) {
@@ -476,25 +499,40 @@ function checkTests(overlay: string): CageCheck {
   const scenarios = countScenarios(features);
   const pkg = readJson(path.join(overlay, "package.json"));
   const scripts = (pkg?.scripts as Record<string, string> | undefined) ?? {};
-  if (!scripts.test) {
+  const testScript = typeof scripts.test === "string" ? scripts.test : "";
+
+  // N6: a scenario file does not imply a runnable test. If the project has no
+  // test script at all, this is a genuine "no tests" case: skip (do NOT block,
+  // and do NOT claim the check ran). This must not be used to mask failures.
+  if (!testScript) {
     return {
       id: 7,
       name: CHECK_NAMES[7],
-      ok: false,
-      detail: `${scenarios} 个场景存在，但项目没有 test 脚本，无法执行回归`
+      ok: true,
+      skipped: true,
+      detail: `${scenarios} 个场景存在，但项目没有 test 脚本；回归检查 skipped（未执行）`
     };
   }
-  // Never invoke a shell and never run an arbitrary `npm run <script>`: the
-  // fixed `test` script is the only entry, and it is executed through the
-  // host's own jest binary with --rootDir pointed at the overlay. This removes
-  // both the win32 shell-injection RCE (audit #7) and the missing-node_modules
-  // failure (audit #8).
+
+  // The daemon only knows how to run jest. Running an arbitrary project
+  // `scripts.test` through a shell would reintroduce the audit #7 RCE, so any
+  // other runner is explicitly skipped rather than falsely rejected.
+  if (!isJestProject(overlay, testScript)) {
+    return {
+      id: 7,
+      name: CHECK_NAMES[7],
+      ok: true,
+      skipped: true,
+      detail: `skipped：仅支持 jest 回归，项目 test 脚本不是 jest（未执行 ${testScript.trim().slice(0, 60)}）`
+    };
+  }
+
   let jestCli = "";
   try {
     // `jest/bin/jest.js` is blocked by the package "exports" map on modern
     // Node; resolving package.json is stable.
-    const pkg = require.resolve("jest/package.json");
-    jestCli = path.join(path.dirname(pkg), "bin", "jest.js");
+    const jestPkg = require.resolve("jest/package.json");
+    jestCli = path.join(path.dirname(jestPkg), "bin", "jest.js");
   } catch {
     jestCli = "";
   }
@@ -511,6 +549,8 @@ function checkTests(overlay: string): CageCheck {
     [jestCli, "--rootDir", overlay, "--runInBand", "--silent"],
     {
       cwd: overlay,
+      // agent-authored tests run here: never inherit cloud creds.
+      env: assertSpawnEnv(sanitizeChildEnv()),
       encoding: "utf8",
       timeout: 180000,
       windowsHide: true,
@@ -520,23 +560,26 @@ function checkTests(overlay: string): CageCheck {
   const output = `${result.stdout || ""}${result.stderr || ""}`;
   const failedMatch = /Tests?:\s+(\d+) passed,\s+(\d+) failed/.exec(output);
   const totalMatch = /Tests?:\s+(\d+) passed,\s+(\d+) total/.exec(output);
-  let passed: number;
-  let failed: number;
+  let passed = 0;
+  let failed = 0;
   if (failedMatch) {
     passed = Number(failedMatch[1]);
     failed = Number(failedMatch[2]);
   } else if (totalMatch) {
     passed = Number(totalMatch[1]);
     failed = Math.max(0, Number(totalMatch[2]) - passed);
-  } else {
-    passed = result.status === 0 ? scenarios : 0;
-    failed = result.status === 0 ? 0 : scenarios;
   }
+  // N6: judge by the runner's exit code, never by `passed >= scenario count`
+  // (the two are different units and a legal project can have fewer tests).
+  const ok = result.status === 0 && failed === 0;
+  const featureNote = features.length
+    ? ".feature 未由 jest 直接执行（由项目自身单测覆盖）"
+    : "";
   return {
     id: 7,
     name: CHECK_NAMES[7],
-    ok: Boolean(failed === 0 && result.status === 0 && passed >= scenarios),
-    detail: `场景 ${scenarios}，通过 ${passed}，失败 ${failed}`
+    ok,
+    detail: `场景 ${scenarios}，jest 退出码 ${String(result.status)}，通过 ${passed}，失败 ${failed}${featureNote}`
   };
 }
 
@@ -659,8 +702,12 @@ function writePatchToWork(projectId: string, runId: string, patch: Patch): void 
   }
   for (const file of patch.files) {
     const target = assertWithin(dir, normalize(file.path));
+    if (file.delete === true) {
+      fs.rmSync(target, { force: true });
+      continue;
+    }
     fs.mkdirSync(path.dirname(target), { recursive: true });
-    fs.writeFileSync(target, file.content, "utf8");
+    fs.writeFileSync(target, String(file.content ?? ""), "utf8");
   }
 }
 
@@ -701,9 +748,17 @@ export async function cageAndApply(params: {
     });
     return { checks, ok: false, blockedAt: blocked.id };
   }
-  emitEvent(params.projectId, "cage.passed", { checks });
   writePatchToWork(params.projectId, params.runId, params.patch);
-  const apply = workApply({ projectId: params.projectId, runId: params.runId, checks });
+  // N1: pass the patch paths as an explicit write whitelist. workApply refuses
+  // to write any diff entry that the patch did not declare (e.g. a deletion the
+  // caller tried to smuggle only into the work-copy diff).
+  const apply = workApply({
+    projectId: params.projectId,
+    runId: params.runId,
+    checks,
+    paths: params.patch.files.map((file) => file.path)
+  });
+  emitEvent(params.projectId, "cage.passed", { checks });
   return { checks, ok: true, blockedAt: null, apply };
 }
 

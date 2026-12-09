@@ -329,6 +329,13 @@ async function handle(req: http.IncomingMessage, res: http.ServerResponse): Prom
     }
     // Never hand out the token to a bare GET. A same-origin UI exchanges a
     // POST so DNS-rebinding pages cannot read it cross-origin (audit #4).
+    //
+    // N9: a one-time nonce challenge is intentionally NOT implemented. The
+    // threat model for V0.2 is "malicious web origin / DNS rebinding", not a
+    // local process already running as the user: such a process can read the
+    // token file (0600) directly, so a nonce would add ceremony without
+    // changing the outcome. Revisit if the token ever leaves the local trust
+    // boundary. See the round-2 fix report.
     if (req.method !== "POST") {
       sendJson(res, 405, { error: "请使用 POST 获取会话令牌" });
       return;

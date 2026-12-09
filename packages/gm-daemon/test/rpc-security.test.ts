@@ -4,7 +4,7 @@ import type { AddressInfo } from "node:net";
 import * as os from "node:os";
 import * as path from "node:path";
 import { createApp } from "../src/server";
-import { ensureToken } from "../src/token";
+import { ensureMcpToken, ensureToken } from "../src/token";
 
 function post(port: number, body: string, headers: Record<string, string>): Promise<{ status: number; body: string }> {
   return new Promise((resolve, reject) => {
@@ -70,6 +70,7 @@ describe("rpc auth and spawn guards", () => {
   let server: http.Server;
   let port = 0;
   let token = "";
+  let mcpToken = "";
 
   beforeAll(async () => {
     root = fs.mkdtempSync(path.join(os.tmpdir(), "gm-rpc-security-"));
@@ -81,6 +82,7 @@ describe("rpc auth and spawn guards", () => {
     await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", () => resolve()));
     port = (server.address() as AddressInfo).port;
     token = ensureToken();
+    mcpToken = ensureMcpToken();
   });
 
   afterAll(async () => {
@@ -175,6 +177,111 @@ describe("rpc auth and spawn guards", () => {
       delete process.env.GM_TCB_API_KEY;
       delete process.env.GM_TEO_CREDENTIALS;
     }
+  });
+
+  test("N3: MCP token cannot write the real project via /api/rpc", async () => {
+    const res = await post(
+      port,
+      body("fs.write", {
+        ref: { root: "project", projectId: "demo", path: "pwn.txt" },
+        content: "should not land"
+      }),
+      { "X-GM-Token": mcpToken }
+    );
+    expect(JSON.parse(res.body).ok).toBe(false);
+    expect(JSON.parse(res.body).error.code).toBe("E_FORBIDDEN");
+  });
+
+  test("N3: UI token may write the real project", async () => {
+    const res = await post(
+      port,
+      body("fs.write", {
+        ref: { root: "project", projectId: "demo", path: "ui-ok.txt" },
+        content: "ok"
+      }),
+      { "X-GM-Token": token }
+    );
+    expect(JSON.parse(res.body).ok).toBe(true);
+  });
+
+  test("N3: MCP token cannot run proc.exec", async () => {
+    const res = await post(port, body("proc.exec", { cmd: "node", args: ["--version"] }), {
+      "X-GM-Token": mcpToken
+    });
+    expect(JSON.parse(res.body).ok).toBe(false);
+    expect(JSON.parse(res.body).error.code).toBe("E_FORBIDDEN");
+  });
+
+  test("N3: MCP token may still write the work root", async () => {
+    await post(
+      port,
+      body("fs.mkdir", { ref: { root: "project", projectId: "demo", path: "." } }),
+      { "X-GM-Token": token }
+    );
+    await post(port, body("work.create", { projectId: "demo", runId: "r1" }), {
+      "X-GM-Token": token
+    });
+    const res = await post(
+      port,
+      body("fs.write", {
+        ref: { root: "work", projectId: "demo", runId: "r1", path: "w.txt" },
+        content: "ok"
+      }),
+      { "X-GM-Token": mcpToken }
+    );
+    expect(JSON.parse(res.body).ok).toBe(true);
+  });
+
+  test("N4: node preload flags are rejected", async () => {
+    for (const args of [
+      ["-r", "./x.js"],
+      ["--require", "./x.js"],
+      ["--loader", "./x.mjs"],
+      ["--import", "./x.mjs"]
+    ]) {
+      const res = await post(port, body("proc.exec", { cmd: "node", args }), {
+        "X-GM-Token": token
+      });
+      expect(JSON.parse(res.body).error.code).toBe("E_SPAWN_DENIED");
+    }
+  });
+
+  test("N4: node only runs .js/.mjs/.cjs scripts", async () => {
+    const res = await post(port, body("proc.exec", { cmd: "node", args: ["notes.txt"] }), {
+      "X-GM-Token": token
+    });
+    expect(JSON.parse(res.body).error.code).toBe("E_SPAWN_DENIED");
+  });
+
+  test("N5: fs.write requires a string content", async () => {
+    const res = await post(
+      port,
+      body("fs.write", {
+        ref: { root: "project", projectId: "demo", path: "x.txt" },
+        content: { not: "a string" }
+      }),
+      { "X-GM-Token": token }
+    );
+    expect(JSON.parse(res.body).error.code).toBe("E_BAD_REQUEST");
+  });
+
+  test("N5: fs.copy requires object from/to", async () => {
+    const res = await post(
+      port,
+      body("fs.copy", {
+        from: "project:demo",
+        to: { root: "project", projectId: "demo", path: "dst" }
+      }),
+      { "X-GM-Token": token }
+    );
+    expect(JSON.parse(res.body).error.code).toBe("E_BAD_REQUEST");
+  });
+
+  test("N5: state.restore requires a numeric seq", async () => {
+    const res = await post(port, body("state.restore", { projectId: "demo", seq: "not-a-number" }), {
+      "X-GM-Token": token
+    });
+    expect(JSON.parse(res.body).error.code).toBe("E_BAD_REQUEST");
   });
 
   test("loopback origin whitelist blocks DNS-rebinding Host==Origin (#4)", async () => {

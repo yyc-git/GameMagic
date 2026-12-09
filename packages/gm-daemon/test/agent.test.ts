@@ -90,4 +90,14 @@ describe("agent distribution", () => {
     expect(health.agent.available).toBe(false);
     expect(health.agent.needDownload).toBe(true);
   });
+
+  test("N8: zip extraction uses -File with an argument array, never -Command", () => {
+    const source = fs.readFileSync(
+      path.join(__dirname, "..", "..", "gm-agent", "src", "index.ts"),
+      "utf8"
+    );
+    expect(source).not.toContain("-Command");
+    expect(source).toContain('"-File"');
+    expect(source).toContain("Expand-Archive -LiteralPath $Archive -DestinationPath $Destination");
+  });
 });

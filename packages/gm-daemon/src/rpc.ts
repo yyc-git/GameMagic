@@ -1,7 +1,7 @@
 import * as fs from "node:fs";
 import type { IncomingMessage, ServerResponse } from "node:http";
 import * as path from "node:path";
-import type { ErrorCode, Health, TaskState } from "gm-protocol";
+import type { ErrorCode, Health, PathRef, TaskState } from "gm-protocol";
 import { GM_PROTOCOL_VERSION, RPC, RPC_METHODS } from "gm-protocol";
 import {
   advance as kernelAdvance,
@@ -16,7 +16,7 @@ import {
 } from "gm-kernel";
 import { DAEMON_VERSION, META_DIR } from "./config";
 import { fail, isRpcFailure, RpcFailure } from "./errors";
-import { ensureToken, tokenValid } from "./token";
+import { identifyToken, readTokenHeader, type TokenPrincipal } from "./token";
 import { resolveRef } from "./paths";
 import { procExec, procKill, procLogs, procPoll, procSpawn } from "./proc";
 import { workCreate, workDiff, workDiscard, workList } from "./work";
@@ -87,7 +87,7 @@ function readBody(req: IncomingMessage): Promise<any> {
 // fs.*
 
 function fsStat(params: any): unknown {
-  const target = resolveRef(params.ref);
+  const target = resolveRef(requireRef(params.ref, "ref"));
   if (!fs.existsSync(target)) {
     fail("E_NOT_FOUND", "文件不存在");
   }
@@ -100,7 +100,7 @@ function fsStat(params: any): unknown {
 }
 
 function fsList(params: any): unknown {
-  const target = resolveRef(params.ref);
+  const target = resolveRef(requireRef(params.ref, "ref"));
   if (!fs.existsSync(target)) {
     fail("E_NOT_FOUND", "目录不存在");
   }
@@ -117,13 +117,16 @@ function fsList(params: any): unknown {
 }
 
 function fsRead(params: any): unknown {
-  const target = resolveRef(params.ref);
+  const target = resolveRef(requireRef(params.ref, "ref"));
   if (!fs.existsSync(target)) {
     fail("E_NOT_FOUND", "文件不存在");
   }
   const stat = fs.statSync(target);
   if (stat.isDirectory()) {
     fail("E_BAD_REQUEST", "目标是目录");
+  }
+  if (params.maxBytes !== undefined && !Number.isFinite(Number(params.maxBytes))) {
+    fail("E_BAD_REQUEST", "maxBytes 必须是数字");
   }
   const maxBytes = Number(params.maxBytes) || 5 * 1024 * 1024;
   if (stat.size > maxBytes) {
@@ -135,32 +138,38 @@ function fsRead(params: any): unknown {
 }
 
 function fsWrite(params: any): unknown {
-  const target = resolveRef(params.ref, { write: true });
+  const target = resolveRef(requireRef(params.ref, "ref"), { write: true });
   if (params.createDirs !== false) {
     fs.mkdirSync(path.dirname(target), { recursive: true });
   }
   const encoding = params.encoding || "utf8";
-  fs.writeFileSync(target, String(params.content ?? ""), {
+  fs.writeFileSync(target, requireStringAllowEmpty(params.content, "content"), {
     encoding: encoding as BufferEncoding
   });
   return { bytes: fs.statSync(target).size };
 }
 
 function fsMkdir(params: any): unknown {
-  const target = resolveRef(params.ref, { write: true });
+  const target = resolveRef(requireRef(params.ref, "ref"), { write: true });
   fs.mkdirSync(target, { recursive: params.recursive !== false });
   return { ok: true };
 }
 
 function fsRm(params: any): unknown {
-  const target = resolveRef(params.ref, { write: true });
+  const target = resolveRef(requireRef(params.ref, "ref"), { write: true });
   fs.rmSync(target, { recursive: params.recursive !== false, force: true });
   return { ok: true };
 }
 
 function fsCopy(params: any): unknown {
-  const from = resolveRef(params.from);
-  const to = resolveRef(params.to, { write: true });
+  const from = resolveRef(requireRef(params.from, "from"));
+  const to = resolveRef(requireRef(params.to, "to"), { write: true });
+  if (params.exclude !== undefined && !Array.isArray(params.exclude)) {
+    fail("E_BAD_REQUEST", "exclude 必须是数组");
+  }
+  if (Array.isArray(params.exclude) && params.exclude.some((item: unknown) => typeof item !== "string")) {
+    fail("E_BAD_REQUEST", "exclude 必须是字符串数组");
+  }
   const exclude = new Set<string>(Array.isArray(params.exclude) ? params.exclude : []);
   let files = 0;
   const walk = (src: string, dst: string): void => {
@@ -193,6 +202,41 @@ function requireString(value: unknown, name: string): string {
     fail("E_BAD_REQUEST", `缺少或非法的参数 ${name}`);
   }
   return value;
+}
+
+function requireStringAllowEmpty(value: unknown, name: string): string {
+  if (typeof value !== "string") {
+    fail("E_BAD_REQUEST", `参数 ${name} 必须是字符串`);
+  }
+  return value;
+}
+
+function requireObject(value: unknown, name: string): Record<string, unknown> {
+  if (!value || typeof value !== "object" || Array.isArray(value)) {
+    fail("E_BAD_REQUEST", `参数 ${name} 必须是对象`);
+  }
+  return value as Record<string, unknown>;
+}
+
+const PATH_ROOTS = new Set(["project", "template", "work", "projects"]);
+
+function requireRef(value: unknown, name: string): PathRef {
+  const ref = requireObject(value, name);
+  if (typeof ref.root !== "string" || !PATH_ROOTS.has(ref.root)) {
+    fail("E_BAD_REQUEST", `参数 ${name}.root 必须是 project/template/work/projects`);
+  }
+  if (typeof ref.path !== "string") {
+    fail("E_BAD_REQUEST", `参数 ${name}.path 必须是字符串`);
+  }
+  return ref as unknown as PathRef;
+}
+
+function requireFiniteNumber(value: unknown, name: string): number {
+  const num = Number(value);
+  if (value === undefined || value === null || value === "" || !Number.isFinite(num)) {
+    fail("E_BAD_REQUEST", `参数 ${name} 必须是数字`);
+  }
+  return num;
 }
 
 function requireTaskState(value: unknown): TaskState {
@@ -245,12 +289,16 @@ function writeConfig(projectId: string, config: Record<string, unknown>): void {
 }
 
 function stateSnapshot(params: any): unknown {
-  const cp = snapshot(storeFor(params.projectId), String(params.label || "checkpoint"));
+  const label = params.label === undefined ? "checkpoint" : requireString(params.label, "label");
+  if (params.step !== undefined) {
+    requireFiniteNumber(params.step, "step");
+  }
+  const cp = snapshot(storeFor(params.projectId), label);
   return { seq: cp.seq, label: cp.label, step: typeof params.step === "number" ? params.step : 0 };
 }
 
 function stateRestore(params: any): unknown {
-  const seq = Number(params.seq);
+  const seq = requireFiniteNumber(params.seq, "seq");
   restore(storeFor(params.projectId), seq);
   return { ok: true, seq };
 }
@@ -381,15 +429,53 @@ const PROJECT_SCOPED_METHODS = new Set<string>([
   RPC.hermes.run
 ]);
 
-export async function dispatch(method: string, params: any): Promise<unknown> {
+const MCP_PROJECT_WRITE_METHODS = new Set<string>([
+  RPC.fs.write,
+  RPC.fs.mkdir,
+  RPC.fs.rm,
+  RPC.fs.copy
+]);
+
+/**
+ * N3: the MCP token may drive the isolated work copy (via /mcp or /api/rpc),
+ * but it must never write the real project directly nor spawn processes. The
+ * only sanctioned way to reach the project is cageApply, which is checked. The
+ * UI token keeps the full capability set.
+ */
+function enforceMcpCapability(method: string, params: any): void {
+  if (method === RPC.proc.exec || method === RPC.proc.spawn) {
+    fail("E_FORBIDDEN", "MCP token 不允许执行 proc.exec / proc.spawn");
+  }
+  if (method === RPC.fs.copy) {
+    if (params?.from?.root === "project" || params?.to?.root === "project") {
+      fail("E_FORBIDDEN", "MCP token 不允许对 project 根执行 fs.copy");
+    }
+    return;
+  }
+  if (MCP_PROJECT_WRITE_METHODS.has(method) && params?.ref?.root === "project") {
+    fail("E_FORBIDDEN", "MCP token 只允许写入 work 根，project 根只读");
+  }
+}
+
+export async function dispatch(
+  method: string,
+  params: any,
+  principal: TokenPrincipal = "ui"
+): Promise<unknown> {
   if (!params || typeof params !== "object") {
     fail("E_BAD_REQUEST", "params 必须是对象");
+  }
+  if (principal === "mcp") {
+    enforceMcpCapability(method, params);
   }
   if (PROJECT_SCOPED_METHODS.has(method)) {
     requireString(params.projectId, "projectId");
   }
   if (method === RPC.state.eventsAppend) {
     requireString(params.type, "type");
+    if (params.payload !== undefined) {
+      requireObject(params.payload, "payload");
+    }
   }
   if (method === RPC.hermes.run) {
     requireString(params.prompt, "prompt");
@@ -475,8 +561,8 @@ export async function dispatch(method: string, params: any): Promise<unknown> {
 }
 
 export async function handleRpc(req: IncomingMessage, res: ServerResponse): Promise<void> {
-  const expected = ensureToken();
-  if (!tokenValid(req, expected)) {
+  const principal = identifyToken(readTokenHeader(req));
+  if (!principal) {
     sendError(res, 401, "E_UNAUTHORIZED", "缺少或错误的 X-GM-Token");
     return;
   }
@@ -501,7 +587,7 @@ export async function handleRpc(req: IncomingMessage, res: ServerResponse): Prom
   }
 
   try {
-    const result = await dispatch(method, payload?.params ?? {});
+    const result = await dispatch(method, payload?.params ?? {}, principal);
     sendJson(res, 200, { v: 1, id, ok: true, result });
   } catch (err) {
     if (isRpcFailure(err)) {

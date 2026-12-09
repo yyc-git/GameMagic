@@ -57,7 +57,7 @@ afterEach(async () => {
 describe("MCP streamable HTTP", () => {
   test("initialize / tools/list / tools/call fs_read and escape rejection", async () => {
     api = await startTestDaemon();
-    const token = api.token;
+    const token = api.mcpToken;
 
     const init = await postMcp(
       api.port,

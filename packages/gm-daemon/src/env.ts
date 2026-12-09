@@ -59,6 +59,21 @@ export function isForbiddenEnvName(name: string): boolean {
   return FORBIDDEN_NAME.test(name);
 }
 
+/**
+ * Lint-level invariant (audit N2): an env object that is about to be handed to
+ * a child process must not carry a credential-shaped variable. `sanitizeChildEnv`
+ * already removes them; this is a fail-closed assertion so a future spawn site
+ * that forgets to sanitize blows up loudly instead of leaking.
+ */
+export function assertSpawnEnv(env: NodeJS.ProcessEnv): NodeJS.ProcessEnv {
+  for (const [key, value] of Object.entries(env)) {
+    if (value !== undefined && isForbiddenEnvName(key)) {
+      throw new Error(`拒绝 spawn：子进程 env 含疑似凭据变量 ${key}`);
+    }
+  }
+  return env;
+}
+
 function allowedNames(): Set<string> {
   return new Set([...BASE_ALLOWED, ...EXTRA_ALLOWED]);
 }
@@ -88,5 +103,5 @@ export function sanitizeChildEnv(overrides?: Record<string, string>): NodeJS.Pro
       out[key] = value;
     }
   }
-  return out;
+  return assertSpawnEnv(out);
 }

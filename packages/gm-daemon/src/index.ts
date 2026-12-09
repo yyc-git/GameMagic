@@ -1,7 +1,7 @@
 import { createApp } from "./server";
 import { killChildren } from "./core";
 import { serverPort } from "./config";
-import { ensureToken } from "./token";
+import { ensureMcpToken, ensureToken } from "./token";
 import { GM_PROTOCOL_VERSION } from "gm-protocol";
 
 if (process.argv.includes("--version")) {
@@ -12,6 +12,7 @@ if (process.argv.includes("--version")) {
 const port = serverPort();
 const server = createApp();
 ensureToken();
+ensureMcpToken();
 
 server.listen(port, "127.0.0.1", () => {
   console.log(`[gm-daemon] listening http://127.0.0.1:${port}`);

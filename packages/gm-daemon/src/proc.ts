@@ -1,5 +1,6 @@
 import { spawn, spawnSync } from "node:child_process";
 import { randomUUID } from "node:crypto";
+import * as path from "node:path";
 import type {
   PathRef,
   ProcExecParams,
@@ -13,10 +14,24 @@ import type {
   ProcSpawnResult
 } from "gm-protocol";
 import { repoRoot } from "./config";
-import { sanitizeChildEnv } from "./env";
+import { assertSpawnEnv, sanitizeChildEnv } from "./env";
 import { fail } from "./errors";
 import { resolveRef } from "./paths";
+import { resolveTcbEntry } from "./tcb";
 import { registerChild } from "./core";
+
+/** Resolved, daemon-owned tool entries are trusted even if outside cwd/repo. */
+function isTrustedNodeScript(resolved: string): boolean {
+  const trusted = [resolveTcbEntry(), process.env.GM_HERMES_ENTRY].filter(
+    (value): value is string => typeof value === "string" && value.length > 0
+  );
+  return trusted.some((value) => path.resolve(value) === resolved);
+}
+
+function isWithin(base: string, target: string): boolean {
+  const rel = path.relative(base, target);
+  return rel === "" || (rel !== ".." && !rel.startsWith(".." + path.sep) && !path.isAbsolute(rel));
+}
 
 const ALLOWED_CMDS = new Set(["node", "tcb", "hermes"]);
 const MAX_OUTPUT_BYTES = 1024 * 1024;
@@ -40,29 +55,50 @@ function assertCmd(cmd: unknown): string {
 
 /**
  * `node` is on the allow-list, but only as a script runner. Inline evaluation
- * flags turn it into an arbitrary-code engine, so they are rejected outright
- * (audit #6).
+ * flags and module preloading turn it back into an arbitrary-code engine, so
+ * they are rejected outright (audit #6 / N4).
  */
-function assertNodeArgs(args: string[]): void {
-  // Node options are only meaningful before the script path. Everything after
-  // the script (e.g. tcb's own `-e <envId>` flag) is a script argument and is
-  // harmless here.
+function assertNodeArgs(args: string[], cwdBase: string): void {
   const dangerous = /^--(?:eval|print|input-type)(?:=|$)/;
+  const preload = /^--(?:require|loader|experimental-loader|import)(?:=|$)/;
+  let script: string | null = null;
   for (const arg of args) {
     if (arg === "--") {
       break;
     }
     if (!arg.startsWith("-")) {
       // First positional = script path; remaining args belong to the script.
+      script = arg;
       break;
+    }
+    if (arg === "-r" || /^-r./.test(arg)) {
+      fail("E_SPAWN_DENIED", `node 预加载参数被拒绝: ${arg}`);
+    }
+    if (preload.test(arg)) {
+      fail("E_SPAWN_DENIED", `node 预加载参数被拒绝: ${arg}`);
     }
     if (/^-[ep]/.test(arg) || dangerous.test(arg)) {
       fail("E_SPAWN_DENIED", `node 内联执行参数被拒绝: ${arg}`);
     }
   }
+  if (script === null) {
+    // No positional script (e.g. `node --version`): harmless.
+    return;
+  }
+  if (!/\.(?:c|m)?js$/i.test(script)) {
+    fail("E_SPAWN_DENIED", `node 只允许执行 .js/.mjs/.cjs 脚本: ${script}`);
+  }
+  const resolved = path.isAbsolute(script) ? path.resolve(script) : path.resolve(cwdBase, script);
+  const allowed =
+    isWithin(cwdBase, resolved) ||
+    isWithin(repoRoot(), resolved) ||
+    isTrustedNodeScript(resolved);
+  if (!allowed) {
+    fail("E_SPAWN_DENIED", "node 脚本必须位于允许的目录内");
+  }
 }
 
-function assertArgs(cmd: string, args: unknown): string[] {
+function assertArgs(cmd: string, args: unknown, cwdBase: string): string[] {
   if (args === undefined) {
     return [];
   }
@@ -71,9 +107,16 @@ function assertArgs(cmd: string, args: unknown): string[] {
   }
   const list = args as string[];
   if (cmd === "node") {
-    assertNodeArgs(list);
+    assertNodeArgs(list, cwdBase);
   }
   return list;
+}
+
+function requireString(value: unknown, name: string): string {
+  if (typeof value !== "string" || !value) {
+    fail("E_BAD_REQUEST", `缺少或非法的参数 ${name}`);
+  }
+  return value;
 }
 
 function cwdFor(cwd: PathRef | undefined): string {
@@ -101,14 +144,14 @@ function truncate(text: string, max: number): string {
 
 export function procExec(params: ProcExecParams): ProcExecResult {
   const cmd = assertCmd(params.cmd);
-  const args = assertArgs(cmd, params.args);
   const cwd = cwdFor(params.cwd);
+  const args = assertArgs(cmd, params.args, cwd);
   const timeoutMs = Math.max(1, Math.min(Number(params.timeoutMs) || 120000, 600000));
   const maxOutputBytes = Math.max(
     1024,
     Math.min(Number(params.maxOutputBytes) || MAX_OUTPUT_BYTES, MAX_OUTPUT_BYTES)
   );
-  const env = sanitizeEnv(params.env);
+  const env = assertSpawnEnv(sanitizeEnv(params.env));
   const started = Date.now();
   const result = spawnSync(cmd, args, {
     cwd,
@@ -194,9 +237,9 @@ function scheduleJobCleanup(jobId: string): void {
 
 export function procSpawn(params: ProcSpawnParams): ProcSpawnResult {
   const cmd = assertCmd(params.cmd);
-  const args = assertArgs(cmd, params.args);
   const cwd = cwdFor(params.cwd);
-  const env = sanitizeEnv(params.env);
+  const args = assertArgs(cmd, params.args, cwd);
+  const env = assertSpawnEnv(sanitizeEnv(params.env));
   const jobId = randomUUID();
   const child = spawn(cmd, args, { cwd, env, shell: false, windowsHide: true });
   const job: ProcJob = {
@@ -237,7 +280,7 @@ export function procSpawn(params: ProcSpawnParams): ProcSpawnResult {
 }
 
 export function procPoll(params: ProcPollParams): ProcPollResult {
-  const job = jobs.get(params.jobId);
+  const job = jobs.get(requireString(params.jobId, "jobId"));
   if (!job) {
     fail("E_NOT_FOUND", "进程不存在");
   }
@@ -251,13 +294,16 @@ export function procPoll(params: ProcPollParams): ProcPollResult {
 }
 
 export function procKill(params: { jobId: string; tree?: boolean }): { ok: true } {
-  const job = jobs.get(params.jobId);
+  const job = jobs.get(requireString(params.jobId, "jobId"));
   if (!job) {
     fail("E_NOT_FOUND", "进程不存在");
   }
   try {
     if (process.platform === "win32" && job.pid) {
-      spawnSync("taskkill", ["/PID", String(job.pid), "/T", "/F"], { windowsHide: true });
+      spawnSync("taskkill", ["/PID", String(job.pid), "/T", "/F"], {
+        windowsHide: true,
+        env: assertSpawnEnv(sanitizeChildEnv())
+      });
     } else {
       job.child.kill();
     }
@@ -269,7 +315,7 @@ export function procKill(params: { jobId: string; tree?: boolean }): { ok: true 
 }
 
 export function procLogs(params: ProcLogsParams): ProcLogsResult {
-  const job = jobs.get(params.jobId);
+  const job = jobs.get(requireString(params.jobId, "jobId"));
   if (!job) {
     fail("E_NOT_FOUND", "进程不存在");
   }

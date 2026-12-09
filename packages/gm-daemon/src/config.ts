@@ -52,6 +52,14 @@ export function tokenFile(): string {
   return path.join(repoRoot(), META_DIR, "runtime", "token");
 }
 
+/**
+ * N3: the agent-facing MCP token is a distinct secret from the UI token so a
+ * leaked MCP token cannot be replayed against the full-capability `/api/rpc`.
+ */
+export function mcpTokenFile(): string {
+  return path.join(repoRoot(), META_DIR, "runtime", "token.mcp");
+}
+
 function firstExisting(candidates: string[]): string | null {
   for (const candidate of candidates) {
     if (candidate && fs.existsSync(candidate)) {

@@ -7,7 +7,7 @@ import type { ModContext } from "gm-protocol";
 import { makeRpcClient, RPC } from "gm-protocol";
 import { createApp } from "../src/server";
 import { killChildren } from "../src/core";
-import { ensureToken } from "../src/token";
+import { ensureMcpToken, ensureToken } from "../src/token";
 
 export interface RpcEnvelope<T = any> {
   status: number;
@@ -18,7 +18,10 @@ export interface TestDaemon {
   root: string;
   projectsDir: string;
   port: number;
+  /** Full-capability UI token for /api/rpc. */
   token: string;
+  /** Restricted agent token for /mcp (audit N3). */
+  mcpToken: string;
   rpcRaw<T = any>(method: string, params?: Record<string, unknown>): Promise<RpcEnvelope<T>>;
   rpc<T = any>(method: string, params?: Record<string, unknown>): Promise<T>;
   close(): Promise<void>;
@@ -71,6 +74,7 @@ export async function startTestDaemon(): Promise<TestDaemon> {
   await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", () => resolve()));
   const port = (server.address() as AddressInfo).port;
   const token = ensureToken();
+  const mcpToken = ensureMcpToken();
   let counter = 0;
 
   const api: TestDaemon = {
@@ -78,6 +82,7 @@ export async function startTestDaemon(): Promise<TestDaemon> {
     projectsDir,
     port,
     token,
+    mcpToken,
     async rpcRaw<T = any>(method: string, params: Record<string, unknown> = {}) {
       const res = await post(
         port,

@@ -8,8 +8,14 @@
 export interface PatchFile {
   /** Path relative to the project root, always POSIX separators. */
   path: string;
-  /** Full new content of the file. */
-  content: string;
+  /** Full new content of the file. Absent for deletion entries. */
+  content?: string;
+  /**
+   * Deletion entry (audit N1). A deletion must be declared inside the patch —
+   * never inferred from the work-copy diff — so the seven gates see it and
+   * `work.apply` can restrict writes to declared paths only.
+   */
+  delete?: boolean;
 }
 
 export interface Patch {
@@ -52,6 +58,12 @@ export interface CageCheck {
   name: string;
   ok: boolean;
   detail: string;
+  /**
+   * True when the gate was intentionally not executed (e.g. the project has no
+   * test script at all). A skipped gate does not block apply, but it must never
+   * be reported as if the check actually ran (audit N6).
+   */
+  skipped?: boolean;
 }
 
 export const PATCH_EXAMPLE = JSON.stringify(
@@ -111,7 +123,7 @@ export function validatePatch(value: unknown): PatchValidation {
       errors.push(`files[${index}] 必须是对象`);
       return;
     }
-    const file = entry as { path?: unknown; content?: unknown };
+    const file = entry as { path?: unknown; content?: unknown; delete?: unknown };
     if (typeof file.path !== "string" || !file.path.trim()) {
       errors.push(`files[${index}].path 必须是非空字符串`);
     } else if (!isRelativeSafe(file.path)) {
@@ -123,10 +135,14 @@ export function validatePatch(value: unknown): PatchValidation {
       }
       seen.add(normalized);
     }
-    if (typeof file.content !== "string") {
-      errors.push(`files[${index}].content 必须是字符串`);
-    } else {
-      total += Buffer.byteLength(file.content, "utf8");
+    if (file.delete !== undefined && typeof file.delete !== "boolean") {
+      errors.push(`files[${index}].delete 必须是布尔值`);
+    }
+    const isDelete = file.delete === true;
+    if (!isDelete && typeof file.content !== "string") {
+      errors.push(`files[${index}].content 必须是字符串（删除条目请用 delete:true）`);
+    } else if (!isDelete) {
+      total += Buffer.byteLength(file.content as string, "utf8");
     }
   });
   if (total > MAX_CONTENT_BYTES) {

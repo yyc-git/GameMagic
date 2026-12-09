@@ -1,7 +1,7 @@
 import * as fs from "node:fs";
 import * as os from "node:os";
 import * as path from "node:path";
-import { createProject, getEvents, listProjects } from "../src/core";
+import { createProject, flowRoute, getEvents, listProjects } from "../src/core";
 
 describe("create failure events", () => {
   let root = "";
@@ -10,9 +10,12 @@ describe("create failure events", () => {
     root = fs.mkdtempSync(path.join(os.tmpdir(), "gm-create-errors-"));
     process.env.GM_PROJECTS_DIR = root;
     process.env.GM_REPO_ROOT = path.resolve(__dirname, "../../..");
+    // createProject is the v0.1 legacy flow entry; v0.2 must not load it (N7).
+    process.env.GM_ARCH = "v01";
   });
 
   afterEach(() => {
+    delete process.env.GM_ARCH;
     fs.rmSync(root, { recursive: true, force: true });
   });
 
@@ -36,5 +39,13 @@ describe("create failure events", () => {
       .map((name) => fs.readFileSync(path.join(eventsDir, name), "utf8"))
       .join("");
     expect(text).toContain("error.create");
+  });
+
+  test("N7: v0.2 architecture never links the legacy flows", async () => {
+    process.env.GM_ARCH = "v02";
+    await expect(createProject({ name: "v02-proj", requirement: "x" })).rejects.toThrow(
+      /不加载 legacy/
+    );
+    expect(flowRoute("ship")).toBeNull();
   });
 });

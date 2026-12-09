@@ -84,14 +84,19 @@ export async function apply(
 ): Promise<WorkCageApplyResult> {
   const projectId = ctx.project.id;
   const diff = await ctx.rpc.call<WorkDiffResult>(RPC.work.diff, { projectId, runId });
-  const wanted = paths ? new Set(paths) : null;
-  const changed = diff.files.filter((file) => !wanted || wanted.has(file.path));
-  // Patch is whole-file writes only; deletions are already reflected in the
-  // work copy and are carried through by work.apply under cage supervision.
-  const writable = changed.filter((file) => file.status !== "deleted");
+  // N1: deletions are first-class patch entries, never inferred from the diff
+  // by work.apply. Every change the diff reports is declared in the patch so
+  // the seven gates can see deletions too; `paths`, when given, becomes the
+  // allowed scope, so any extra diff entry is caught by gate #2.
+  const declared = paths ? new Set(paths) : null;
+  const scope = declared ? paths : diff.files.map((file) => file.path);
 
-  const files = [];
-  for (const file of writable) {
+  const files: Patch["files"] = [];
+  for (const file of diff.files) {
+    if (file.status === "deleted") {
+      files.push({ path: file.path, delete: true });
+      continue;
+    }
     const read = await ctx.rpc.call<{ content: string }>(RPC.fs.read, {
       ref: { root: "work", projectId, runId, path: file.path }
     });
@@ -102,10 +107,10 @@ export async function apply(
     summary: `AI edit apply (${runId})`
   };
   const spec: CageSpec = {
-    scope: writable.map((file) => file.path),
+    scope,
     mechanismPaths: [],
     dependenciesLocked: true,
-    mustTouch: writable.map((file) => file.path),
+    mustTouch: scope,
     runtime: { path: "index.html", selector: "body" }
   };
   return ctx.rpc.call<WorkCageApplyResult>(RPC.work.cageApply, {

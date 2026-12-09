@@ -204,14 +204,24 @@ export function workApply(params: WorkApplyParams): WorkApplyResult {
   const diff = workDiff({ projectId: params.projectId, runId });
   let targets = diff.files;
   if (params.paths) {
-    // Validate every requested path before filtering so traversal attempts are
+    // Validate every declared path before filtering so traversal attempts are
     // rejected instead of silently ignored.
     for (const rel of params.paths) {
       assertWithin(projectRoot, rel);
       assertWithin(dest, rel);
     }
-    const wanted = new Set(params.paths);
-    targets = diff.files.filter((file) => wanted.has(file.path));
+    // N1: the patch is the write whitelist. Any diff entry that the patch did
+    // not declare (notably a deletion present only in the work-copy diff) is a
+    // cage bypass attempt and must refuse the whole apply.
+    const declared = new Set(params.paths.map((rel) => rel.replace(/\\/g, "/").replace(/^\.\//, "")));
+    const undeclared = diff.files.filter((file) => !declared.has(file.path));
+    if (undeclared.length) {
+      fail(
+        "E_CAGE_REQUIRED",
+        `diff 含未在 patch 声明的路径，拒绝应用: ${undeclared.map((file) => file.path).join(", ")}`
+      );
+    }
+    targets = diff.files.filter((file) => declared.has(file.path));
   }
   for (const file of targets) {
     assertWithin(projectRoot, file.path);
