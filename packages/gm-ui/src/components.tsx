@@ -26,6 +26,49 @@ export function LoadingState({ label = "加载中…" }: { label?: string }): JS
   );
 }
 
+export interface NewProjectPanelProps {
+  name: string;
+  description: string;
+  busy?: boolean;
+  notice?: string;
+  hermesUnavailable?: boolean;
+  onNameChange(value: string): void;
+  onDescriptionChange(value: string): void;
+  onSubmit(): void;
+}
+
+export function NewProjectPanel(props: NewProjectPanelProps): JSX.Element {
+  return (
+    <section className="panel" data-testid="new-project-panel">
+      <h2>新建项目</h2>
+      <div className="stack">
+        <input
+          type="text"
+          placeholder="项目名"
+          value={props.name}
+          onChange={(event) => props.onNameChange(event.target.value)}
+        />
+        <textarea
+          rows={4}
+          placeholder="项目描述"
+          value={props.description}
+          onChange={(event) => props.onDescriptionChange(event.target.value)}
+        />
+        <button
+          disabled={props.busy || !props.name.trim() || !props.description.trim()}
+          onClick={() => props.onSubmit()}
+        >
+          提交
+        </button>
+        {props.hermesUnavailable && (
+          <div className="error">hermes 不可用：请安装 hermes CLI 并确认其在 PATH 中。</div>
+        )}
+        {props.notice && <div className="notice">{props.notice}</div>}
+      </div>
+    </section>
+  );
+}
+
 export function ErrorBanner({ message, hint }: { message: string; hint?: string }): JSX.Element {
   return (
     <div className="error banner" role="alert" data-testid="error-banner">
@@ -51,7 +94,7 @@ export function ProjectListPanel(props: ProjectListProps): JSX.Element {
     <section className="panel" data-testid="project-list">
       <h2>项目列表</h2>
       {loading && <div className="muted">加载中…</div>}
-      {!loading && projects.length === 0 && <div className="muted">暂无项目，输入需求创建一个吧</div>}
+      {!loading && projects.length === 0 && <div className="muted">暂无项目，填写项目名和项目描述创建一个吧</div>}
       {projects.map((project) => (
         <div
           key={project.id}
@@ -125,7 +168,7 @@ export function ProjectDetailPanel(props: ProjectDetailProps): JSX.Element {
       <h2>任务详情{project ? ` · ${project.name}` : ""}</h2>
       {project?.requirement && (
         <div className="stack" style={{ marginBottom: 12 }}>
-          <div className="muted">需求</div>
+          <div className="muted">项目描述</div>
           <div>{project.requirement}</div>
         </div>
       )}
@@ -246,38 +289,68 @@ export function DiffPanel({
   );
 }
 
+export interface CapabilityProposal {
+  capabilityId: string;
+  name: string;
+  params: Record<string, string>;
+  target: { file: string; selector: string; op: "append" | "remove" };
+  preview: string;
+}
+
 export interface AiPanelProps {
   prompt: string;
   busy?: boolean;
-  status: "idle" | "running" | "ready" | "applied" | "error";
+  status: "idle" | "matching" | "proposed" | "running" | "ready" | "applied" | "error";
   stages: StageSegment[];
   files?: DiffFile[];
+  proposal?: CapabilityProposal | null;
   error?: string;
   hint?: string;
   onPromptChange(value: string): void;
   onRun(): void;
+  onConfirm?(): void;
   onApply(): void;
   onDiscard(): void;
 }
 
 export function AiPanel(props: AiPanelProps): JSX.Element {
-  const { status, stages, files = [] } = props;
+  const { status, stages, files = [], proposal } = props;
   return (
     <section className="panel" data-testid="ai-panel">
-      <h2>AI 改进</h2>
+      <h2>功能流程</h2>
       <div className="stack">
         <textarea
           rows={3}
-          placeholder="描述你想怎么改进这个游戏……"
+          placeholder="例如：在页面加一句「你好世界」"
           value={props.prompt}
           onChange={(event) => props.onPromptChange(event.target.value)}
         />
         <button disabled={props.busy || !props.prompt.trim()} onClick={() => props.onRun()}>
-          让 hermes 改进
+          匹配能力
         </button>
       </div>
-      {status === "running" && <div className="notice">hermes 正在副本中运行…</div>}
+      {status === "matching" && <div className="notice">正在匹配能力…</div>}
+      {status === "running" && <div className="notice">正在按模板生成改动…</div>}
       {props.error && <ErrorBanner message={props.error} hint={props.hint} />}
+      {proposal && (status === "proposed" || status === "ready" || status === "applied") && (
+        <div className="proposal" data-testid="capability-proposal">
+          <h3>已匹配能力：{proposal.name}</h3>
+          <div className="muted">能力 ID：{proposal.capabilityId}</div>
+          <div className="muted">目标文件：{proposal.target.file}</div>
+          {Object.entries(proposal.params).map(([key, value]) => (
+            <div key={key} className="muted">
+              参数 {key}：{value}
+            </div>
+          ))}
+          <div className="muted">预览</div>
+          <pre className="preview">{proposal.preview}</pre>
+          {status === "proposed" && (
+            <button disabled={props.busy} onClick={() => props.onConfirm?.()}>
+              确认执行
+            </button>
+          )}
+        </div>
+      )}
       <div className="muted" style={{ marginTop: 8 }}>
         平台归一化阶段（{stages.map((segment) => STAGES[segment.stage]).join(" → ") || "无"}）
       </div>

@@ -7,7 +7,7 @@
   "protocolRange": "^0.2.0",
   "format": "esm",
   "entry": "./dist/static/js/main.js",
-  "exports": ["activate", "deactivate", "run", "apply", "discard", "createHermesAdapter"],
+  "exports": ["activate", "deactivate", "run", "applyProposal", "apply", "discard", "createHermesAdapter"],
   "permissions": ["work.*", "hermes.*", "state.*", "fs.*"],
   "params": {
     "action": "ai-edit",

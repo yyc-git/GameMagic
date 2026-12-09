@@ -49,13 +49,26 @@ async function walk(ctx: ModContext, projectId: string, rel: string, out: string
   return out;
 }
 
-async function replaceRequirement(ctx: ModContext, projectId: string, requirement: string): Promise<void> {
+async function replaceRequirement(
+  ctx: ModContext,
+  projectId: string,
+  requirement: string,
+  name: string
+): Promise<void> {
   const files = await walk(ctx, projectId, ".", []);
   for (const file of files) {
     const read = await ctx.rpc.call<{ content: string }>(RPC.fs.read, { ref: ref(projectId, file) });
-    if (typeof read.content === "string" && read.content.includes("{{REQUIREMENT}}")) {
-      const replaced = read.content.split("{{REQUIREMENT}}").join(escapeForFile(file, requirement));
-      await ctx.rpc.call(RPC.fs.write, { ref: ref(projectId, file), content: replaced });
+    if (typeof read.content === "string") {
+      const projectName = escapeForFile(file, name);
+      const projectRequirement = escapeForFile(file, requirement);
+      const replaced = read.content
+        .split("{{PROJECT_NAME}}")
+        .join(projectName)
+        .split("{{REQUIREMENT}}")
+        .join(projectRequirement);
+      if (replaced !== read.content) {
+        await ctx.rpc.call(RPC.fs.write, { ref: ref(projectId, file), content: replaced });
+      }
     }
   }
 }
@@ -68,6 +81,7 @@ export interface NewGameResult {
 export async function run(ctx: ModContext): Promise<NewGameResult> {
   const projectId = ctx.project.id;
   const requirement = ctx.project.requirement ?? "";
+  const projectName = ctx.project.name ?? projectId;
   await ctx.append("task.started", { flow: "new", steps: STEPS });
 
   await ctx.rpc.call(RPC.fs.mkdir, { ref: ref(projectId, "."), recursive: true });
@@ -86,7 +100,7 @@ export async function run(ctx: ModContext): Promise<NewGameResult> {
   });
   await ctx.append("step.done", { step: "snapshot-init", checkpoint: init.seq });
 
-  await replaceRequirement(ctx, projectId, requirement);
+  await replaceRequirement(ctx, projectId, requirement, projectName);
   await ctx.append("step.done", { step: "replace-requirement" });
 
   for (const dir of ["events", "checkpoints", "notes"]) {
@@ -94,7 +108,7 @@ export async function run(ctx: ModContext): Promise<NewGameResult> {
   }
   const config = {
     id: projectId,
-    name: ctx.project.name ?? projectId,
+    name: projectName,
     requirement,
     createdAt: new Date().toISOString(),
     envId: "meta3d-local-9gacdhjl439cff76"

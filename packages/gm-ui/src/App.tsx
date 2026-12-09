@@ -15,9 +15,11 @@ import {
   ErrorBanner,
   LoadingState,
   ModList,
+  NewProjectPanel,
   ProjectDetailPanel,
   ProjectListPanel,
   RunPreview,
+  type CapabilityProposal,
   type ModSummary
 } from "./components";
 import { ModHost, type ModStatus, type RawManifest } from "./mod-host";
@@ -58,20 +60,24 @@ export function App(): JSX.Element {
   const [events, setEvents] = useState<GmEvent[]>([]);
   const [modStatuses, setModStatuses] = useState<ModStatus[]>([]);
   const [runUrl, setRunUrl] = useState("");
-  const [requirement, setRequirement] = useState("");
+  const [projectName, setProjectName] = useState("");
+  const [projectDescription, setProjectDescription] = useState("");
   const [notice, setNotice] = useState("");
   const [error, setError] = useState("");
   const [hint, setHint] = useState("");
   const [busy, setBusy] = useState(false);
 
   const [prompt, setPrompt] = useState("");
-  const [aiStatus, setAiStatus] = useState<"idle" | "running" | "ready" | "applied" | "error">("idle");
+  const [aiStatus, setAiStatus] = useState<
+    "idle" | "matching" | "proposed" | "running" | "ready" | "applied" | "error"
+  >("idle");
   // 同步并发守卫：setBusy/setAiStatus 是异步的，快速双击会让 aiRun 进入两次，
   // 从而建出两份 work 副本（2026-12-09 实测一次点击产生两个 runId）。
   const aiRunGuard = useRef(false);
   const [stages, setStages] = useState<StageSegment[]>([]);
   const [diffFiles, setDiffFiles] = useState<DiffFile[]>([]);
   const [aiRunId, setAiRunId] = useState("");
+  const [proposal, setProposal] = useState<CapabilityProposal | null>(null);
 
   const hostRef = useRef<ModHost | null>(null);
   const selectedRef = useRef("");
@@ -206,6 +212,7 @@ export function App(): JSX.Element {
     setAiStatus("idle");
     setStages([]);
     setDiffFiles([]);
+    setProposal(null);
     await loadProject(id);
   }
 
@@ -215,14 +222,16 @@ export function App(): JSX.Element {
     setHint("");
     setNotice("");
     try {
-      const name = `project-${Date.now()}`;
-      const id = slugify(name);
+      const name = projectName.trim();
+      const requirement = projectDescription.trim();
+      const id = slugify(name) || `project-${Date.now()}`;
       const ctx = makeContext({ id, name, requirement });
       await hostRef.current?.invoke("flow-new-game", "run", ctx);
-      setRequirement("");
+      setProjectName("");
+      setProjectDescription("");
       await refreshProjects();
       await selectProject(id);
-      setNotice(`已创建项目 ${id}`);
+      setNotice(`已创建项目 ${name}`);
     } catch (err) {
       setError(err instanceof Error ? err.message : String(err));
     } finally {
@@ -331,29 +340,28 @@ export function App(): JSX.Element {
     setBusy(true);
     setError("");
     setHint("");
-    setAiStatus("running");
+    setAiStatus("matching");
+    setProposal(null);
     setStages([]);
     setDiffFiles([]);
+    setAiRunId("");
     try {
       const project = projectById(selectedId) ?? { id: selectedId, name: selectedId, createdAt: "" };
       const result = await hostRef.current?.invoke<{
         ok: boolean;
-        runId: string;
+        proposal?: CapabilityProposal;
         error?: string;
-        trace?: { stages: StageSegment[] };
-        diff?: { files: DiffFile[] };
+        hint?: string;
         classification?: string;
       }>("flow-ai-edit", "run", makeContext(project), prompt);
-      setAiRunId(result?.runId ?? "");
-      setStages(result?.trace?.stages ?? []);
-      setDiffFiles(result?.diff?.files ?? []);
-      if (result?.ok) {
-        setAiStatus("ready");
-        setNotice("hermes 已生成改动，请审阅后应用");
+      if (result?.ok && result.proposal) {
+        setProposal(result.proposal);
+        setAiStatus("proposed");
+        setNotice(`已匹配能力：${result.proposal.name}`);
       } else {
         setAiStatus("error");
-        setError(result?.error ?? "hermes 运行失败");
-        setHint(result?.classification ?? "");
+        setError(result?.error ?? "未能匹配到可执行的能力");
+        setHint(result?.hint ?? result?.classification ?? "");
       }
       await loadProject(selectedId);
     } catch (err) {
@@ -361,6 +369,43 @@ export function App(): JSX.Element {
       setError(err instanceof Error ? err.message : String(err));
     } finally {
       aiRunGuard.current = false;
+      setBusy(false);
+    }
+  }
+
+  async function aiConfirm(): Promise<void> {
+    if (!selectedId || !proposal) {
+      return;
+    }
+    setBusy(true);
+    setError("");
+    setHint("");
+    setAiStatus("running");
+    try {
+      const project = projectById(selectedId) ?? { id: selectedId, name: selectedId, createdAt: "" };
+      const result = await hostRef.current?.invoke<{
+        ok: boolean;
+        runId?: string;
+        error?: string;
+        hint?: string;
+        classification?: string;
+        diff?: { files: DiffFile[] };
+      }>("flow-ai-edit", "applyProposal", makeContext(project), proposal);
+      setAiRunId(result?.runId ?? "");
+      setDiffFiles(result?.diff?.files ?? []);
+      if (result?.ok) {
+        setAiStatus("ready");
+        setNotice("已生成改动，请审阅后应用");
+      } else {
+        setAiStatus("error");
+        setError(result?.error ?? "生成改动失败");
+        setHint(result?.hint ?? result?.classification ?? "");
+      }
+      await loadProject(selectedId);
+    } catch (err) {
+      setAiStatus("error");
+      setError(err instanceof Error ? err.message : String(err));
+    } finally {
       setBusy(false);
     }
   }
@@ -397,6 +442,7 @@ export function App(): JSX.Element {
       setAiStatus("idle");
       setDiffFiles([]);
       setStages([]);
+      setProposal(null);
       setNotice("已丢弃副本");
     } catch (err) {
       setError(err instanceof Error ? err.message : String(err));
@@ -417,22 +463,16 @@ export function App(): JSX.Element {
   return (
     <AppShell>
       <section className="panel">
-        <h2>新建项目</h2>
-        <div className="stack">
-          <textarea
-            rows={4}
-            placeholder="描述你想做的游戏需求……"
-            value={requirement}
-            onChange={(event) => setRequirement(event.target.value)}
-          />
-          <button disabled={busy || !requirement.trim()} onClick={() => void createProject()}>
-            提交
-          </button>
-          {health && !health.hermes.available && (
-            <div className="error">hermes 不可用：请安装 hermes CLI 并确认其在 PATH 中。</div>
-          )}
-          {notice && <div className="notice">{notice}</div>}
-        </div>
+        <NewProjectPanel
+          name={projectName}
+          description={projectDescription}
+          busy={busy}
+          notice={notice}
+          hermesUnavailable={Boolean(health && !health.hermes.available)}
+          onNameChange={setProjectName}
+          onDescriptionChange={setProjectDescription}
+          onSubmit={() => void createProject()}
+        />
         <ProjectListPanel
           projects={projects}
           selectedId={selectedId}
@@ -461,10 +501,12 @@ export function App(): JSX.Element {
           status={aiStatus}
           stages={stages}
           files={diffFiles}
+          proposal={proposal}
           error={aiStatus === "error" ? error : undefined}
           hint={hint}
           onPromptChange={setPrompt}
           onRun={() => void aiRun()}
+          onConfirm={() => void aiConfirm()}
           onApply={() => void aiApply()}
           onDiscard={() => void aiDiscard()}
         />

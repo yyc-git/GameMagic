@@ -5,7 +5,7 @@ import { defineFeature, loadFeature } from "jest-cucumber";
 import { normalizeTrace, RPC, type CageCheck, type RawMessage } from "gm-protocol";
 import { run as newGameRun } from "../../../platform-modules/flow-new-game/src/index";
 import { run as runGameRun } from "../../../platform-modules/flow-run-game/src/index";
-import { apply as aiEditApply, run as aiEditRun } from "../../../platform-modules/flow-ai-edit/src/index";
+import { apply as aiEditApply, applyProposal as aiEditApplyProposal, run as aiEditRun } from "../../../platform-modules/flow-ai-edit/src/index";
 import { workApply } from "../src/work";
 import { createHermesStub, clearHermesEnv, type HermesStub } from "./hermes-stub";
 import { makeContext, startTestDaemon, type TestDaemon } from "./helpers";
@@ -619,11 +619,13 @@ defineFeature(feature, (test) => {
 
     when(/^调用 flow-ai-edit 的 run 一次$/, async () => {
       try {
-        const result = await aiEditRun(
-          makeContext(api, { id: "demo", name: "demo", requirement: "做一个方块跳跃游戏" }),
-          "把标题改成测试标题"
-        );
-        runId = result.runId;
+        const ctx = makeContext(api, { id: "demo", name: "demo", requirement: "做一个方块跳跃游戏" });
+        const matched = await aiEditRun(ctx, '在页面加一句"测试标题"');
+        if (!matched.ok || !matched.proposal) {
+          throw new Error(matched.error ?? "未匹配到能力");
+        }
+        const result = await aiEditApplyProposal(ctx, matched.proposal);
+        runId = result.runId ?? "";
       } catch (err) {
         thrown = err instanceof Error ? err.message : String(err);
       }
@@ -650,13 +652,16 @@ defineFeature(feature, (test) => {
     });
 
     when(/^连续调用 flow-ai-edit 的 run 两次$/, async () => {
-      for (const prompt of ["第一次改进", "第二次改进"]) {
+      const texts = ["第一次改进", "第二次改进"];
+      for (const value of texts) {
         try {
-          const result = await aiEditRun(
-            makeContext(api, { id: "demo", name: "demo", requirement: "做一个方块跳跃游戏" }),
-            prompt
-          );
-          runIds.push(result.runId);
+          const ctx = makeContext(api, { id: "demo", name: "demo", requirement: "做一个方块跳跃游戏" });
+          const matched = await aiEditRun(ctx, `在页面加一句"${value}"`);
+          if (!matched.ok || !matched.proposal) {
+            throw new Error(matched.error ?? "未匹配到能力");
+          }
+          const result = await aiEditApplyProposal(ctx, matched.proposal);
+          runIds.push(result.runId ?? "");
           throwns.push("");
         } catch (err) {
           throwns.push(err instanceof Error ? err.message : String(err));
@@ -688,12 +693,13 @@ defineFeature(feature, (test) => {
     });
 
     when(/^调用 flow-ai-edit 的 run 且 hermes 判断为失败$/, async () => {
-      const result = await aiEditRun(
-        makeContext(api, { id: "demo", name: "demo", requirement: "做一个方块跳跃游戏" }),
-        "改一下标题"
-      );
+      const result = await api.rpc<any>(RPC.hermes.run, {
+        projectId: "demo",
+        prompt: "改一下标题",
+        timeoutMs: 20000
+      });
       runId = result.runId;
-      failed = !result.ok;
+      failed = Boolean(result.classification);
     });
 
     then(/^本次 runId 对应的副本目录不应残留$/, () => {

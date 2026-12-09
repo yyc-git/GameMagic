@@ -12,6 +12,19 @@ import type {
   WorkDiffResult
 } from "gm-protocol";
 import { normalizeTrace, RPC } from "gm-protocol";
+import rawRules from "../capability-rules.json";
+import {
+  applyProposalToHtml,
+  buildProposal,
+  matchCapability,
+  proposalErrorMessage,
+  type ActionProposal,
+  type CapabilityErrorCode,
+  type CapabilityMatch,
+  type CapabilityRules
+} from "./capability";
+
+const CAPABILITY_RULES = rawRules as CapabilityRules;
 
 const FATAL: HermesClassification[] = [
   "hermes_missing",
@@ -24,15 +37,114 @@ const FATAL: HermesClassification[] = [
 
 export interface AiEditResult {
   ok: boolean;
-  runId: string;
+  runId?: string;
   sessionId?: string;
-  classification?: HermesClassification;
+  /** HermesClassification 之外，平台层可产生自己的分类（如 capability 错误码）。 */
+  classification?: HermesClassification | CapabilityErrorCode | "no_changes";
   error?: string;
+  hint?: string;
   trace?: AiTrace;
   diff?: WorkDiffResult;
+  proposal?: ActionProposal;
 }
 
+/**
+ * Step 1 of the feature flow: match the user's natural-language request against
+ * the positive capability list and return a proposal. No copy is created and
+ * hermes is never called with the raw prompt — unmatched requests are rejected
+ * with a readable hint instead of being guessed at.
+ */
 export async function run(ctx: ModContext, prompt: string): Promise<AiEditResult> {
+  const result = matchCapability(prompt, CAPABILITY_RULES);
+  if (!result.ok) {
+    const failure = result as { ok: false; code: CapabilityErrorCode; hint: string };
+    return {
+      ok: false,
+      classification: failure.code,
+      error: proposalErrorMessage(failure.code, failure.hint),
+      hint: failure.hint
+    };
+  }
+  const proposal = buildProposal((result as { ok: true; match: CapabilityMatch }).match, CAPABILITY_RULES);
+  if (!proposal) {
+    return {
+      ok: false,
+      classification: "E_CAPABILITY_UNMATCHED",
+      error: proposalErrorMessage("E_CAPABILITY_UNMATCHED", CAPABILITY_RULES.unmatchedHint),
+      hint: CAPABILITY_RULES.unmatchedHint
+    };
+  }
+  return { ok: true, proposal };
+}
+
+/**
+ * Step 2 of the feature flow: after the user confirms the proposal, create a
+ * work copy and generate the patch deterministically from the capability
+ * template. No LLM is involved — preview is exactly what lands in the copy.
+ */
+export async function applyProposal(ctx: ModContext, proposal: ActionProposal): Promise<AiEditResult> {
+  const projectId = ctx.project.id;
+  let runId = "";
+  try {
+    const created = await ctx.rpc.call<{ runId: string }>(RPC.work.create, { projectId });
+    runId = created.runId;
+    const read = await ctx.rpc.call<{ content: string }>(RPC.fs.read, {
+      ref: { root: "work", projectId, runId, path: proposal.target.file }
+    });
+    const transformed = applyProposalToHtml(read.content, proposal);
+    if (!transformed.ok) {
+      const failure = transformed as { ok: false; code: CapabilityErrorCode; error: string };
+      await discardRun(ctx, runId);
+      return {
+        ok: false,
+        runId,
+        classification: failure.code,
+        error: failure.error,
+        hint: failure.error
+      };
+    }
+    await ctx.rpc.call(RPC.fs.write, {
+      ref: { root: "work", projectId, runId, path: proposal.target.file },
+      content: (transformed as { ok: true; html: string }).html
+    });
+    const diff = await ctx.rpc.call<WorkDiffResult>(RPC.work.diff, { projectId, runId });
+    if (!diff.files.length) {
+      await discardRun(ctx, runId);
+      return {
+        ok: false,
+        runId,
+        classification: "no_changes",
+        error: "没有可应用的改动",
+        hint: "页面中没有可删除的目标文字"
+      };
+    }
+    await ctx.append("ai.patch.ready", { runId, files: diff.files.map((file) => file.path) });
+    return { ok: true, runId, diff, proposal };
+  } catch (err) {
+    if (runId) {
+      await discardRun(ctx, runId);
+    }
+    return {
+      ok: false,
+      runId,
+      error: err instanceof Error ? err.message : String(err)
+    };
+  }
+}
+
+async function discardRun(ctx: ModContext, runId: string): Promise<void> {
+  try {
+    await ctx.rpc.call(RPC.work.discard, { projectId: ctx.project.id, runId });
+  } catch {
+    // Best effort: a missing copy is already the desired end state.
+  }
+}
+
+/** 旧实现保留在此作参考；不导出，确保没有任何生产路径能调用它。 */
+async function runLegacyFreeform(
+  ctx: ModContext,
+  prompt: string
+): Promise<AiEditResult> {
   const projectId = ctx.project.id;
 
   // 副本由 hermes.run 统一创建（只有它需要 workDir 作为 cwd）。

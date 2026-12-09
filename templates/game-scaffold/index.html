@@ -3,19 +3,20 @@
   <head>
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
-    <title>GameMagic 项目</title>
+    <title>{{PROJECT_NAME}}</title>
     <style>
       body { font-family: system-ui, sans-serif; margin: 0; padding: 32px; background: #0f1115; color: #e8e8ea; }
       main { max-width: 720px; margin: 0 auto; }
       h1 { font-size: 20px; }
-      .requirement { border: 1px solid #2a2f3a; border-radius: 8px; padding: 16px; background: #171a21; white-space: pre-wrap; }
+      .gm-title { font-size: 22px; }
+      .gm-desc-src { border: 1px solid #2a2f3a; border-radius: 8px; padding: 16px; background: #171a21; white-space: pre-wrap; }
+      .gm-desc { border-left: 3px solid #4f8cff; padding: 12px 16px; margin-top: 16px; background: #171a21; white-space: pre-wrap; }
     </style>
   </head>
   <body>
     <main>
-      <h1>GameMagic 项目</h1>
-      <p>需求原文：</p>
-      <div class="requirement" id="requirement">{{REQUIREMENT}}</div>
+      <h1 class="gm-title">{{PROJECT_NAME}}</h1>
+      <p class="gm-desc-src" id="requirement">{{REQUIREMENT}}</p>
     </main>
   </body>
 </html>
