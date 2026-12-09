@@ -16,7 +16,7 @@ import { hermesDbPath } from "./config";
 import { assertSpawnEnv, sanitizeChildEnv } from "./env";
 import { emitEvent } from "./core";
 import { RpcFailure } from "./errors";
-import { workCreate, workDiff } from "./work";
+import { workCreate, workDiff, workDiscard } from "./work";
 import { probeAgentEntry, withIsolatedHome } from "../../gm-agent/src/index";
 
 /**
@@ -262,6 +262,18 @@ function killTree(child: ReturnType<typeof spawn>): void {
   }
 }
 
+/** Best-effort cleanup of a failed run's copy. Never throws. */
+function discardFailedRun(projectId: string, runId: string): void {
+  if (!runId) {
+    return;
+  }
+  try {
+    workDiscard({ projectId, runId });
+  } catch {
+    // A missing copy is already the desired end state; ignore any failure here.
+  }
+}
+
 interface SpawnOutcome {
   exitCode: number | null;
   timedOut: boolean;
@@ -368,6 +380,9 @@ export async function hermesRun(params: HermesRunParams): Promise<HermesRunResul
 
   const classify = (value: HermesClassification, sessionId?: string): HermesRunResult => {
     emitEvent(params.projectId, "ai.run.failed", { runId, reason: value });
+    // Failed run leaves a throwaway copy behind. Clean it so repeated failures
+    // don't pile up orphan work dirs (2026-12-09 M 阶段实测：一次项目里堆了 5 个)。
+    discardFailedRun(params.projectId, runId);
     return {
       runId,
       sessionId,

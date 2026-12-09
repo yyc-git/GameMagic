@@ -123,3 +123,9 @@ Feature: hermes 副本编辑到 patch 应用
     When 连续调用 flow-ai-edit 的 run 两次
     Then 两次都不应报"副本已存在"
     And 两次返回的 runId 应不同
+
+  # 实现补充（bug 修复 2026-12-09：失败要清理副本，不留垃圾）
+  Scenario: hermes 运行失败时自动清理本次副本
+    Given 项目 "demo" 已存在且 hermes stub 处于失败模式
+    When 调用 flow-ai-edit 的 run 且 hermes 判断为失败
+    Then 本次 runId 对应的副本目录不应残留

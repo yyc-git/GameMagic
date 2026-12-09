@@ -675,4 +675,31 @@ defineFeature(feature, (test) => {
       expect(runIds[0]).not.toBe(runIds[1]);
     });
   });
+
+  // 实现补充（bug 修复 2026-12-09）：失败时自动清理副本，不留垃圾。
+  test("hermes 运行失败时自动清理本次副本", ({ given, when, then }) => {
+    background(given);
+    let runId = "";
+    let failed = false;
+
+    given(/^项目 "([^"]+)" 已存在且 hermes stub 处于失败模式$/, async (id: string) => {
+      await newGameRun(makeContext(api, { id, name: id, requirement: "做一个方块跳跃游戏" }));
+      stub = createHermesStub("no_session");
+    });
+
+    when(/^调用 flow-ai-edit 的 run 且 hermes 判断为失败$/, async () => {
+      const result = await aiEditRun(
+        makeContext(api, { id: "demo", name: "demo", requirement: "做一个方块跳跃游戏" }),
+        "改一下标题"
+      );
+      runId = result.runId;
+      failed = !result.ok;
+    });
+
+    then(/^本次 runId 对应的副本目录不应残留$/, () => {
+      expect(failed).toBe(true);
+      expect(runId.length).toBeGreaterThan(0);
+      expect(fs.existsSync(workDir(runId))).toBe(false);
+    });
+  });
 });
