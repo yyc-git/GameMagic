@@ -54,6 +54,18 @@ Feature: Agent 笼子七道检测
     When 执行七道检测
     Then 第 7 道应为跳过且不阻塞
 
+  # 实现补充（能力 4：cage.mustTouch 必须命中声明目标）
+  Scenario: ⑩未命中声明目标时第 2 道拒绝
+    Given 规范要求必须修改 "index.html"
+    When patch 只修改 scope 内的 "style.css"
+    Then 卡在第 2 道且 detail 含 "未命中声明目标"
+
+  # 实现补充（能力 10：N6 gate7 skipped 与 ok 分离，未执行不得标通过）
+  Scenario: ⑪非 jest 测试脚本时第 7 道标 skipped 且不冒充通过
+    Given 项目 inherited 下有场景但 test 脚本不是 jest
+    When 执行七道检测
+    Then 第 7 道应为跳过且 detail 含 "仅支持 jest"
+
   Scenario: 七道全过才 apply
     Given scope 允许 "index.html" 且页面含 "#app"
     When 经笼子应用 patch

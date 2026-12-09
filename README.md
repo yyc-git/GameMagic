@@ -14,17 +14,21 @@
 - `templates/` — 项目脚手架模板
 - `笔记/` — 平台自己的 issue / changes / specs / 代码笔记
 
-## V0.1 快速开始
+## 快速开始（怎么跑起来）
 
 ```bash
 yarn install
-yarn build:ui      # 构建 packages/gm-ui/dist
-yarn start         # 启动 daemon: http://127.0.0.1:43100
+yarn start         # prestart 自动 build UI / 模组 / 模板，随后启动 daemon
 ```
 
-打开 `http://127.0.0.1:43100/`：新建项目 → 查看步骤/事件 → 运行 → 部署。
+打开 `http://127.0.0.1:43100/`：新建项目 → 查看步骤/事件 → 运行 → AI 改代码 → 部署。
 
-项目输出目录默认 `D:\Github\GameMagic-projects\`，可用 `GM_PROJECTS_DIR` 覆盖；端口用 `GM_PORT` 覆盖。
+- 端口：`GM_PORT`（默认 43100）
+- 项目输出目录：`GM_PROJECTS_DIR`（默认 `D:\Github\GameMagic-projects\`）
+- 只构建不启动：`yarn build`
+- 本地调试用的 UI 令牌：`node --import tsx packages/gm-daemon/src/index.ts --print-token`
+  （令牌同时注入同源首页的 `window.__GM_TOKEN__`；`.gamemagic/runtime/token` 为 0600 文件，
+  `/api/session` 已恒为 404，不再经 HTTP 交换令牌）
 
 验收脚本：
 
@@ -33,10 +37,13 @@ yarn verify:skeleton
 yarn verify:flow
 yarn verify:boundary
 yarn verify:e2e
+yarn verify:spawn-env
 yarn spec:sanity
 yarn test
 yarn typecheck
 ```
+
+真浏览器 E2E 冒烟：`yarn test:e2e`（前置条件与调试方式见 `docs/E2E-OPERATIONS.md`）。
 
 ## V0.2：Agent 笼子 / MCP / 便携版
 
@@ -47,27 +54,60 @@ agent 的输出只能是 `Patch`（整文件写入）。平台依次执行：
 前四道是纯机器判定；⑤–⑦在隔离副本上真跑（真 `tsc`、真浏览器/静态服务、真测试命令）。
 全过才 `work.apply`；任一道不过则停在原地、项目文件不变，事件流记录
 
-- `cage.check { id, name, ok, detail }`（每道一条）
-- `cage.passed` / `cage.blocked`
+- `cage.check { id, name, ok, skipped, detail }`（每道一条）
+- `cage.passed` / `cage.blocked` / `ai.patch.failed`
 - `ai.patch.applied { files, fileCount, checkpointSeq, checks }`
 
-①结构不过会带 `PATCH_EXAMPLE` 重试，最多 3 次。
+细节：
+
+- ①结构不过会带 `PATCH_EXAMPLE` 重试，最多 3 次。
+- ②范围除“不得改 scope 外文件”外，还校验 `mustTouch`：patch 必须命中声明目标，否则同样卡在第 2 道。
+- ⑦只跑 jest；项目没有 test 脚本、脚本不是 jest、或 `.feature` 未被任何测试 `loadFeature` 加载时，
+  该道标记为 `skipped: true`（`ok: true` 但**明确未执行**），绝不冒充通过。
+- 直接调用 `work.apply` 且未携带七道全绿结果会返回 `E_CAGE_REQUIRED`；真项目只有过笼子才会被写。
+
+### AI 改代码怎么用
+
+1. 选中项目，在 AI 面板输入提示词（例如“把首页标题改成测试标题”）。
+2. daemon 把项目复制到 `<project>/.gamemagic/work/<runId>/`（排除 `.gamemagic` / `node_modules` / `dist`），
+   让本地 hermes 只在副本里改，绝不直接动真项目。
+3. 运行结束后按 `sessions.cwd` 定位会话、读取 messages，归一化为 analyze/plan/edit/verify/done 五阶段，
+   生成 `work.diff` 供审阅。
+4. 点“应用”才走七道笼子；全过写回真项目并生成检查点（可 undo/redo）；点“丢弃”删除副本。
+5. MCP 客户端（hermes）只能写 work 副本，真 `project` 根只读；写回真项目的唯一入口是过笼子的 `work_cageApply`。
 
 ### 把 daemon 注册为 hermes 的 MCP server（D21）
 
-daemon 在 `POST /mcp` 提供 Streamable HTTP MCP（JSON-RPC 2.0），
-与 `/api/rpc` 共用同一套守卫（`assertWithin` / proc 白名单 / `X-GM-Token`）。
-在 hermes 的 `config.yaml` 里加：
+daemon 在 `POST /mcp` 提供 Streamable HTTP MCP（JSON-RPC 2.0）。
+它与 `/api/rpc` 共用同一套原语与守卫（`assertWithin` / proc 白名单），
+但使用**独立的受限令牌**：MCP 令牌见 `.gamemagic/runtime/token.mcp`（0600），
+UI 全能力令牌见 `.gamemagic/runtime/token`，两者不通用；`/api/session` 不交换令牌（恒 404）。
+
+在 hermes 的 `config.yaml` 里加（`headers` 写法以你所用 hermes 版本的 MCP 配置语法为准）：
 
 ```yaml
 mcp_servers:
   gamemagic:
     url: "http://127.0.0.1:43100/mcp"
+    headers:
+      X-GM-Token: "<.gamemagic/runtime/token.mcp 的内容>"
 ```
 
-请求需带 `X-GM-Token`（见 `.gamemagic/runtime/token`）。暴露的安全子集：
-`fs_read` / `fs_list` / `fs_write` / `work_create` / `work_diff` / `work_apply` /
-`state_undo` / `state_redo` / `deploy_run` / `game_run` / `game_stop`。
+工具集是 **fail-closed 显式白名单**（未列即不可调），只暴露：
+
+`fs_read` / `fs_list` / `fs_write` / `fs_mkdir` / `fs_rm` /
+`work_create` / `work_diff` / `work_cageApply`
+
+其中写操作只允许落在 `work` 根，`project` 根只读；业务流、`work_apply`、
+`state.*` 写、`proc.*`、`auth.tcb.*` 都不在 MCP 暴露面上。
+
+### 子进程环境白名单与门禁
+
+所有 daemon 派生的子进程（hermes / tcb / `proc.exec` / `proc.spawn` / cage 的 tsc、jest）都只拿
+`sanitizeChildEnv()` 过滤后的环境：疑似凭据变量（SECRET/KEY/TOKEN/CREDENTIAL/PASSWORD）
+与 `NODE_OPTIONS` / `NODE_PATH` 一律剔除；`proc.*` 还拒绝 `node -e/-p/-r` 等内联/预加载参数
+以及 `node --run`（返回 `E_SPAWN_DENIED`）。
+`yarn verify:spawn-env`（也接在 `yarn test` 前置）扫描所有 spawn 站点，未过滤即失败。
 
 ### agent 分发（D30）与绿色便携版（D22/D23）
 

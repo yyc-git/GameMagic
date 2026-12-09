@@ -573,4 +573,35 @@ defineFeature(feature, (test) => {
       expect(fs.existsSync(path.join(projectDir(), "evil.txt"))).toBe(false);
     });
   });
+
+  // 实现补充（能力 5）：work.apply 是内部写入口，直接调用必须携带七道全绿，
+  // 否则返回 E_CAGE_REQUIRED，且真项目不变。
+  test("直接调用 work.apply 必须带七道全绿", ({ given, when, then, and }) => {
+    background(given);
+    let runId = "";
+    let before = "";
+    let code = "";
+
+    given(/^存在一个未经过七道笼子的副本$/, async () => {
+      const created = await api.rpc<{ runId: string }>(RPC.work.create, { projectId: "demo" });
+      runId = created.runId;
+      before = hash(path.join(projectDir(), "index.html"));
+    });
+
+    when(/^直接调用 work\.apply 且 checks 为空$/, () => {
+      try {
+        workApply({ projectId: "demo", runId, checks: [] });
+      } catch (err) {
+        code = (err as { code?: string }).code ?? "";
+      }
+    });
+
+    then(/^应返回 (E_[A-Z_]+)$/, (expected: string) => {
+      expect(code).toBe(expected);
+    });
+
+    and(/^真项目文件不应发生变化$/, () => {
+      expect(hash(path.join(projectDir(), "index.html"))).toBe(before);
+    });
+  });
 });

@@ -499,6 +499,78 @@ defineFeature(feature, (test) => {
     });
   });
 
+  test("⑩未命中声明目标时第 2 道拒绝", ({ given, when, then }) => {
+    let checks: CageCheck[] = [];
+
+    given(/^一个隔离的临时项目 "([^"]+)" 与基础规范$/, (id: string) => {
+      projectId = id;
+      setupProject();
+    });
+
+    given(/^规范要求必须修改 "([^"]+)"$/, (file: string) => {
+      expect(file).toBe("index.html");
+    });
+
+    when(/^patch 只修改 scope 内的 "([^"]+)"$/, async (file: string) => {
+      checks = await runCage(
+        baseSpec({ scope: ["index.html", "style.css"], mustTouch: ["index.html"] }),
+        makePatch({ [file]: "body { color: red; }\n" }),
+        projectRoot()
+      );
+    });
+
+    then(/^卡在第 (\d+) 道且 detail 含 "([^"]+)"$/, (id: string, text: string) => {
+      const failure = firstFailure(checks);
+      expect(failure?.id).toBe(Number(id));
+      expect(failure?.detail).toContain(text);
+    });
+  });
+
+  test("⑪非 jest 测试脚本时第 7 道标 skipped 且不冒充通过", ({ given, when, then }) => {
+    let checks: CageCheck[] = [];
+
+    given(/^一个隔离的临时项目 "([^"]+)" 与基础规范$/, (id: string) => {
+      projectId = id;
+      setupProject();
+    });
+
+    given(/^项目 inherited 下有场景但 test 脚本不是 jest$/, () => {
+      const dir = projectRoot();
+      const specs = path.join(dir, ".gamemagic", "specs", "inherited");
+      fs.mkdirSync(specs, { recursive: true });
+      fs.writeFileSync(
+        path.join(specs, "sample.feature"),
+        ["Feature: inherited", "  Scenario: keeps working", "    Given something"].join("\n"),
+        "utf8"
+      );
+      fs.writeFileSync(
+        path.join(dir, "package.json"),
+        JSON.stringify(
+          { name: "demo", version: "1.0.0", dependencies: {}, scripts: { test: "vitest" } },
+          null,
+          2
+        ),
+        "utf8"
+      );
+    });
+
+    when(/^执行七道检测$/, async () => {
+      checks = await runCage(
+        baseSpec(),
+        makePatch({ "index.html": HTML_NEW_TARGET }),
+        projectRoot()
+      );
+    });
+
+    then(/^第 7 道应为跳过且 detail 含 "([^"]+)"$/, (text: string) => {
+      const testCheck = checks.find((check) => check.id === 7);
+      expect(testCheck).toBeTruthy();
+      expect(testCheck?.ok).toBe(true);
+      expect(testCheck?.skipped).toBe(true);
+      expect(testCheck?.detail).toContain(text);
+    });
+  });
+
   test("卡住时自动回退且项目不变", ({ given, when, then, and }) => {
     const spec = baseSpec();
     let result: Awaited<ReturnType<typeof cageAndApply>>;

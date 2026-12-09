@@ -102,3 +102,10 @@ Feature: hermes 副本编辑到 patch 应用
     When 调用 flow-ai-edit.apply 只应用 "index.html"
     Then 结果应被第 2 道拦下
     And 真项目不应出现 evil.txt
+
+  # 实现补充（能力 5：work.apply 强制要求 cage 通过 E_CAGE_REQUIRED）
+  Scenario: 直接调用 work.apply 必须带七道全绿
+    Given 存在一个未经过七道笼子的副本
+    When 直接调用 work.apply 且 checks 为空
+    Then 应返回 E_CAGE_REQUIRED
+    And 真项目文件不应发生变化
