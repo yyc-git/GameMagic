@@ -20,6 +20,17 @@ const SCAN_DIRS = [
 const CALL_RE = /(?<![.\w])(spawnSync|spawn|execFile|exec)\s*\(/g;
 const SANITIZED_RE = /sanitizeChildEnv|assertSpawnEnv/;
 
+/**
+ * Strip comments before matching.
+ * Why: SANITIZED_RE used to be tested against the raw call text, so a comment
+ * mentioning `sanitizeChildEnv` (e.g. "// TODO: still need sanitizeChildEnv here")
+ * made a bare `env: process.env` spawn look sanitized and the gate passed.
+ * Verified by mutation: bare spawn + that comment => gate falsely PASSed.
+ */
+function stripComments(code: string): string {
+  return code.replace(/\/\*[\s\S]*?\*\//g, "").replace(/\/\/[^\n]*/g, "");
+}
+
 function listTs(dir: string): string[] {
   const out: string[] = [];
   if (!fs.existsSync(dir)) {
@@ -125,7 +136,7 @@ for (const file of SCAN_DIRS.flatMap(listTs)) {
       continue;
     }
     const call = extractCall(text, openIdx);
-    if (!SANITIZED_RE.test(call)) {
+    if (!SANITIZED_RE.test(stripComments(call))) {
       violations.push({
         file: path.relative(repoRoot, file).replace(/\\/g, "/"),
         line: lineOf(text, match.index),
