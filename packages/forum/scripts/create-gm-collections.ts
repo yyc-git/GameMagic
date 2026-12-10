@@ -95,12 +95,14 @@ async function ensureCollectionAcl(names: string[], secretId: string, secretKey:
 
 const PRESET_TAGS = [
     { name: "公告", color: "#e06c75", description: "官方公告", sortOrder: 0, postCount: 0 },
+    { name: "资源", color: "#1890ff", description: "资源分享", sortOrder: 0, postCount: 0 },
     { name: "讨论", color: "#61afef", description: "游戏讨论", sortOrder: 1, postCount: 0 },
     { name: "攻略", color: "#98c379", description: "攻略分享", sortOrder: 2, postCount: 0 },
     { name: "展示", color: "#c678dd", description: "作品展示", sortOrder: 3, postCount: 0 },
-    { name: "反馈", color: "#d19a66", description: "功能反馈", sortOrder: 4, postCount: 0 },
+    { name: "建议", color: "#d19a66", description: "功能建议", sortOrder: 4, postCount: 0 },
     { name: "bug", color: "#be5046", description: "Bug 报告", sortOrder: 5, postCount: 0 },
     { name: "问答", color: "#56b6c2", description: "提问回答", sortOrder: 6, postCount: 0 },
+    { name: "求助", color: "#eb2f96", description: "求助反馈", sortOrder: 7, postCount: 0 },
 ];
 
 async function main() {
