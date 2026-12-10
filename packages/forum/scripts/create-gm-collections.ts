@@ -6,6 +6,7 @@
  *
  * 安全约束：
  *   - 只创建集合（幂等），绝不删除 / 清空任何集合或文档；
+ *   - 建完集合必须设 ACL，否则匿名用户跨会话读不到数据且不报错；
  *   - 默认 dry-run，仅打印将要创建的集合名；加 `--apply` 才真正写库。
  *
  * 用法：
@@ -41,6 +42,57 @@ function getCollectionName(baseName: string): string {
     return IS_LOCAL ? `${prefixed}_local` : prefixed;
 }
 
+const ACL_RULE = '{"read": true, "write": true}';
+
+/**
+ * 为集合设置安全规则并回读验证。
+ *
+ * 新建集合默认 AclTag=PRIVATE（仅创建者可读写），匿名用户跨会话会读不到
+ * 别人写的数据且不报错，所以建完必须显式设为 CUSTOM + read/write 全开。
+ */
+async function ensureCollectionAcl(names: string[], secretId: string, secretKey: string): Promise<void> {
+    const CB = require("@cloudbase/manager-node");
+    const { CloudService } = require("@cloudbase/manager-node/lib/utils");
+    const app = new CB({ secretId, secretKey, envId: ENV_ID });
+    const cloudService = new CloudService(app.database.environment.cloudBaseContext, 'tcb', '2018-06-08');
+
+    console.log("\n[create-gm-collections] === 设置安全规则 ===");
+    let failed = false;
+    for (const name of names) {
+        try {
+            await cloudService.request('ModifySafeRule', {
+                EnvId: ENV_ID,
+                CollectionName: name,
+                AclTag: 'CUSTOM',
+                Rule: ACL_RULE,
+            });
+
+            const acl = await cloudService.request('DescribeDatabaseACL', {
+                EnvId: ENV_ID,
+                CollectionName: name,
+            });
+            const actualTag = acl?.AclTag ?? acl?.Data?.AclTag;
+            const actualRule = acl?.Rule ?? acl?.Data?.Rule;
+            const ruleStr = typeof actualRule === 'string' ? actualRule : JSON.stringify(actualRule);
+            const ok = actualTag === 'CUSTOM'
+                && /"read"\s*:\s*true/.test(ruleStr)
+                && /"write"\s*:\s*true/.test(ruleStr);
+
+            if (ok) {
+                console.log(`  ✓ ACL 已生效 (CUSTOM / read+write true) - ${name}`);
+            } else {
+                console.error(`  ✗ ${name} ACL 未生效: ${JSON.stringify({ AclTag: actualTag, Rule: actualRule })}`);
+                failed = true;
+            }
+        } catch (err: any) {
+            console.error(`  ✗ ${name} ACL 未生效: ${err?.message || err}`);
+            failed = true;
+        }
+    }
+
+    if (failed) process.exit(1);
+}
+
 const PRESET_TAGS = [
     { name: "公告", color: "#e06c75", description: "官方公告", sortOrder: 0, postCount: 0 },
     { name: "讨论", color: "#61afef", description: "游戏讨论", sortOrder: 1, postCount: 0 },
@@ -62,7 +114,8 @@ async function main() {
     }
 
     if (!apply) {
-        console.log('\n[dry-run] 未加 --apply，未做任何写操作。加 --apply 才会真正创建。');
+        console.log(`\n[dry-run] 将设置的安全规则：${ACL_RULE}（不发送请求）`);
+        console.log('[dry-run] 未加 --apply，未做任何写操作。加 --apply 才会真正创建。');
         return;
     }
 
@@ -95,6 +148,8 @@ async function main() {
         }
     }
 
+    await ensureCollectionAcl(names, SECRET_ID, SECRET_KEY);
+
     const tagsCollection = getCollectionName('forum_tags');
     console.log("\n[create-gm-collections] === 初始化预设标签 ===");
     for (const tag of PRESET_TAGS) {
@@ -112,6 +167,7 @@ async function main() {
     }
 
     console.log("\n[create-gm-collections] 完成 ✅");
+    process.exit(0);
 }
 
 main().catch((err) => {
