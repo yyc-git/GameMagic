@@ -1,0 +1,36 @@
+{
+  "schemaVersion": 1,
+  "runId": "20261210-095453-842-gm-smoke-1128af",
+  "package": "gamemagic",
+  "scenario": {
+    "sourcePath": "D:\\Github\\GameMagic\\test\\e2e\\scenarios\\gm-smoke.json",
+    "sha256": "addc75dae7e66ecfa519951d00467a1a97ab8c8801a7b4b8e0495af14c131aa6",
+    "copy": "scenario.json"
+  },
+  "url": "http://127.0.0.1:43100/",
+  "startedAt": "2026-12-10T09:54:53.844Z",
+  "endedAt": "2026-12-10T09:54:57.985Z",
+  "status": "failed",
+  "exitCode": 1,
+  "result": {
+    "passed": false,
+    "failedBlock": {
+      "index": 2,
+      "type": "goto",
+      "label": null,
+      "error": "page.goto: net::ERR_CONNECTION_REFUSED at http://127.0.0.1:43100/\nCall log:\n\u001b[2m  - navigating to \"http://127.0.0.1:43100/\", waiting until \"domcontentloaded\"\u001b[22m\n"
+    },
+    "pageErrors": []
+  },
+  "blocks": {
+    "total": 10,
+    "executed": 2,
+    "failed": 1
+  },
+  "counts": {
+    "logs": 1,
+    "screenshots": 0,
+    "state": 0,
+    "perf": 0
+  }
+}
