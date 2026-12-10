@@ -1,19 +1,2 @@
-/**
- * Block: sleep
- *
- * 等待指定毫秒数。
- *
- * 参数：ms
- * deps: []
- */
-
-module.exports = {
-  name: 'sleep',
-  deps: [],
-
-  async run(_ctx, params) {
-    const ms = params.ms || 1000;
-    await new Promise((r) => setTimeout(r, ms));
-    console.log(`[sleep] ${ms}ms`);
-  }
-};
+// 委托 @gts/e2e-core/blocks/sleep.cjs（G106：全项目同一套积木）
+module.exports = require('@gts/e2e-core/blocks/sleep.cjs');
