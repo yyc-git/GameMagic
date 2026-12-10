@@ -31,6 +31,15 @@
       "envVariables": {
         "GM_FORUM_DB_ENV": "prod"
       }
+    },
+    {
+      "name": "gm-forum-translate",
+      "timeout": 30,
+      "mem": 256,
+      "runtime": "Nodejs10.15",
+      "params": {},
+      "role": "QCS_SCFExcuteRole",
+      "envVariables": {}
     }
   ]
 }

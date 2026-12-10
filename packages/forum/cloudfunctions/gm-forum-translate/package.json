@@ -1,0 +1,7 @@
+{
+  "name": "gm-forum-translate",
+  "version": "1.0.0",
+  "description": "CloudBase 云函数 — 调用 TokenHub Hy-MT2-Lite 实现帖子双语翻译",
+  "main": "index.js",
+  "dependencies": {}
+}

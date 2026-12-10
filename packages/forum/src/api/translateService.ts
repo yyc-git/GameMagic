@@ -7,10 +7,10 @@
 import { getApp } from './cloudbase';
 
 /**
- * GameMagic 本轮不接翻译云函数（D3/D14）：短路返回原文，避免每次发帖/编辑都发死请求。
- * 后续接入时改回 true 并部署 gm-forum-translate。
+ * 云函数 gm-forum-translate 已部署（TOKENHUB_API_KEY 在云端 env）。
+ * 开关与函数存在性必须同步：函数缺失时本开关会造成用户可见报错。
  */
-export const TRANSLATE_ENABLED = false;
+export const TRANSLATE_ENABLED = true;
 
 const ZH_REGEX = /[\u4e00-\u9fff]/;
 // 超时必须 > 云函数最坏耗时（单字段 4+2.3+4=10.3s，双字段 20.6s），
@@ -134,7 +134,7 @@ export async function translateText(
     try {
         const app = getApp();
         const res = await withTimeout(app.callFunction({
-            // gm-forum-translate 云函数本轮未移植；TRANSLATE_ENABLED=false 已短路，仅保留正确函数名。
+            // gm-forum-translate 云函数（见 cloudfunctions/gm-forum-translate）。
             name: 'gm-forum-translate',
             data: { text, source, target },
         }), TRANSLATE_TIMEOUT) as { result?: {
@@ -300,7 +300,7 @@ export async function translatePostFields(
     try {
         const app = getApp();
         const res = await withTimeout(app.callFunction({
-            // gm-forum-translate 云函数本轮未移植；TRANSLATE_ENABLED=false 已短路，仅保留正确函数名。
+            // gm-forum-translate 云函数（见 cloudfunctions/gm-forum-translate）。
             name: 'gm-forum-translate',
             data: { fields: { title, content }, source, target },
         }), TRANSLATE_FIELDS_TIMEOUT) as { result?: FieldsCallResponse };
