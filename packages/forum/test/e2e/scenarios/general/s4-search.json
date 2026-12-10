@@ -1,0 +1,13 @@
+{
+  "name": "S4: Search (known-gap: gm-forum-search 未部署)",
+  "description": "known-gap：搜索调用未部署的 gm-forum-search 云函数（D11 不加客户端兜底）。断言进入错误/空态，并打印真实错误文本作为凭据。",
+  "allowPageErrors": true,
+  "blocks": [
+    { "type": "browser", "headless": true },
+    { "type": "navigate", "path": "/#/search?q=闪退" },
+    { "type": "sleep", "ms": 6000 },
+    { "type": "evaluate", "code": "(function(){ return window.__FORUM_SERVICE__ ? 'has-service' : 'no-service'; })()", "expect": "has-service" },
+    { "type": "evaluate", "code": "(async function(){ try { var r = await window.__FORUM_SERVICE__.searchPosts('闪退', 1, 10); return 'unexpected-success:' + JSON.stringify(r).substring(0, 120); } catch(e){ return 'search-error:' + ((e && (e.message || e.errMsg)) || String(e)).substring(0, 200); } })()" },
+    { "type": "evaluate", "code": "(function(){ var t = document.body.innerText || ''; return 'empty=' + (t.includes('未找到相关内容') || t.includes('No results found')); })()", "expect": "empty=true" }
+  ]
+}

@@ -1,0 +1,45 @@
+.search-page {
+    .search-page-header {
+        margin-bottom: 20px;
+    }
+
+    .search-page-title {
+        font-size: 20px;
+        font-weight: 700;
+        color: var(--text-primary);
+        margin: 0 0 16px;
+    }
+
+    .search-page-input {
+        .ant-input {
+            background: var(--bg-tertiary) !important;
+            border-color: var(--border-color) !important;
+            color: var(--text-primary) !important;
+            border-radius: var(--radius-md) !important;
+            font-size: 15px;
+            height: 44px;
+        }
+
+        .ant-input-search-button {
+            height: 44px;
+            background: var(--accent-primary);
+            border-color: var(--accent-primary);
+        }
+    }
+
+    .search-page-info {
+        font-size: 13px;
+        color: var(--text-muted);
+        margin-bottom: 16px;
+    }
+
+    .search-results {
+        margin-bottom: 16px;
+    }
+
+    .pagination-wrapper {
+        display: flex;
+        justify-content: center;
+        padding: 16px 0;
+    }
+}

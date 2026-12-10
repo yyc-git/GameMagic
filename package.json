@@ -29,6 +29,7 @@
     "spec:sanity": "tsx scripts/spec-sanity-check.ts"
   },
   "devDependencies": {
+    "@gts/e2e-core": "link:../gts-e2e-core",
     "@playwright/test": "^1.65.2",
     "@testing-library/dom": "^10",
     "@testing-library/jest-dom": "^6.9.1",

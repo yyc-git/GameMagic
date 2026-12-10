@@ -1,0 +1,124 @@
+.notification-drawer {
+    .ant-drawer-body {
+        padding: 0;
+    }
+
+    .ant-drawer-content {
+        background: var(--bg-secondary, #161b22);
+    }
+
+    .ant-drawer-header {
+        background: var(--bg-secondary, #161b22);
+        border-bottom: 1px solid var(--border-color, #30363d);
+    }
+
+    .ant-drawer-title {
+        color: var(--text-primary, #c9d1d9);
+    }
+}
+
+.notification-tabs {
+    .ant-tabs-nav {
+        margin-bottom: 0;
+        padding: 0 16px;
+        background: var(--bg-secondary, #161b22);
+    }
+
+    .ant-tabs-tab {
+        color: var(--text-secondary, #8b949e);
+    }
+
+    .ant-tabs-tab-active .ant-tabs-tab-btn {
+        color: var(--accent-primary, #58a6ff) !important;
+    }
+
+    .ant-tabs-ink-bar {
+        background: var(--accent-primary, #58a6ff);
+    }
+}
+
+.notification-tab-count {
+    font-size: 12px;
+    color: var(--text-muted, #6e7681);
+}
+
+.notification-list-wrapper {
+    padding: 0;
+
+    .ant-list {
+        .ant-list-item {
+            padding: 12px 16px;
+            border-bottom: 1px solid var(--border-color, #30363d);
+            transition: background-color var(--transition-fast, 0.15s ease);
+            cursor: pointer;
+
+            &:hover {
+                background-color: var(--bg-hover, #30363d);
+            }
+        }
+    }
+
+    .ant-list-item-meta {
+        .ant-list-item-meta-avatar {
+            color: var(--text-secondary, #8b949e);
+        }
+
+        .ant-list-item-meta-title {
+            color: var(--text-primary, #c9d1d9);
+            margin-bottom: 4px;
+
+            .ant-typography strong {
+                color: var(--text-primary, #c9d1d9);
+            }
+        }
+
+        .ant-list-item-meta-description {
+            color: var(--text-secondary, #8b949e);
+        }
+    }
+
+    // Empty state
+    .ant-empty {
+        .ant-empty-description {
+            color: var(--text-muted, #6e7681);
+        }
+    }
+}
+
+.notification-item {
+    position: relative;
+
+    &.notification-item-unread {
+        background-color: var(--bg-tertiary, #21262d);
+        border-left: 3px solid var(--accent-primary, #58a6ff);
+
+        .notification-item-title {
+            font-weight: 600;
+            color: var(--text-primary, #c9d1d9);
+        }
+
+        &:hover {
+            background-color: #1c2333;
+        }
+    }
+}
+
+.notification-post-link {
+    color: var(--accent-primary, #58a6ff);
+    cursor: pointer;
+    transition: color var(--transition-fast, 0.15s ease);
+
+    &:hover {
+        color: #79b8ff;
+        text-decoration: underline;
+    }
+}
+
+.notification-delete-text {
+    color: var(--text-secondary, #8b949e);
+}
+
+.notification-load-more {
+    text-align: center;
+    padding: 12px;
+}

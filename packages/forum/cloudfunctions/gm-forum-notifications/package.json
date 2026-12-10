@@ -1,0 +1,9 @@
+{
+  "name": "gm-forum-notifications",
+  "version": "1.0.0",
+  "description": "CloudBase 云函数 — 批量通知操作（全部标为已读 / 清空）",
+  "main": "index.js",
+  "dependencies": {
+    "@cloudbase/node-sdk": "^2.5.0"
+  }
+}

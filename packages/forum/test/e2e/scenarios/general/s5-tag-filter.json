@@ -1,0 +1,13 @@
+{
+  "name": "S5: Tag filtering/navigation",
+  "description": "标签路由 /tag/bug 与 /tag/讨论 均渲染对应标签标题（可证伪）",
+  "blocks": [
+    { "type": "browser", "headless": true },
+    { "type": "navigate", "path": "/#/tag/bug" },
+    { "type": "sleep", "ms": 6000 },
+    { "type": "evaluate", "code": "(function(){ var e = document.querySelector('.tag-posts-title'); return e ? e.textContent.trim() : 'NO_TITLE'; })()", "expect": "bug" },
+    { "type": "navigate", "path": "/#/tag/讨论" },
+    { "type": "sleep", "ms": 6000 },
+    { "type": "evaluate", "code": "(function(){ var e = document.querySelector('.tag-posts-title'); return e ? e.textContent.trim() : 'NO_TITLE'; })()", "expect": "讨论" }
+  ]
+}

@@ -1,0 +1,24 @@
+{
+  "name": "S3: Comment system - add and display comments",
+  "description": "admin 注入登录态 → 发帖 → 在详情页发表评论 → 页面出现该评论文本",
+  "blocks": [
+    { "type": "browser", "headless": true },
+    { "type": "setupApp", "username": "admin" },
+    { "type": "clickText", "text": "发帖" },
+    { "type": "sleep", "ms": 3000 },
+    { "type": "fillInput", "placeholder": "标题", "value": "评论测试帖S3" },
+    { "type": "sleep", "ms": 300 },
+    { "type": "selectAntdOption", "label": "讨论", "nth": 0 },
+    { "type": "sleep", "ms": 500 },
+    { "type": "fillInput", "placeholder": "内容", "value": "这是一个评论测试帖子", "isTextarea": true },
+    { "type": "sleep", "ms": 300 },
+    { "type": "clickText", "text": "提交" },
+    { "type": "sleep", "ms": 6000 },
+    { "type": "evaluate", "code": "(function(){ return 'url:' + window.location.href.substring(0, 120); })()" },
+    { "type": "fillInput", "placeholder": "内容", "value": "这是一条E2E测试评论", "isTextarea": true },
+    { "type": "sleep", "ms": 1000 },
+    { "type": "clickText", "text": "发表评论" },
+    { "type": "sleep", "ms": 4000 },
+    { "type": "evaluate", "code": "(function(){ var t = document.body.innerText || ''; return 'comment=' + t.includes('这是一条E2E测试评论'); })()", "expect": "comment=true" }
+  ]
+}

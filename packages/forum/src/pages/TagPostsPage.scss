@@ -1,0 +1,54 @@
+.tag-posts-page {
+    .tag-posts-header {
+        margin-bottom: 16px;
+    }
+
+    .tag-posts-title-row {
+        display: flex;
+        align-items: center;
+        gap: 12px;
+    }
+
+    .tag-posts-title {
+        font-size: 20px;
+        font-weight: 700;
+        color: var(--text-primary);
+        margin: 0;
+    }
+
+    .tag-posts-desc {
+        font-size: 13px;
+        color: var(--text-secondary);
+        margin: 8px 0 0;
+    }
+
+    .tag-posts-bug-filter,
+    .tag-posts-qa-filter,
+    .tag-posts-suggestion-filter,
+    .tag-posts-help-filter {
+        margin-bottom: 16px;
+
+        .ant-segmented {
+            background: var(--bg-tertiary);
+
+            .ant-segmented-item {
+                color: var(--text-secondary);
+
+                &-selected {
+                    background: var(--accent-primary);
+                    color: #fff;
+                }
+            }
+        }
+    }
+
+    .post-list {
+        margin-bottom: 16px;
+    }
+
+    .pagination-wrapper {
+        display: flex;
+        justify-content: center;
+        padding: 16px 0;
+    }
+}

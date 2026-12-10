@@ -1,5 +1,7 @@
 node_modules/
 dist/
+packages/forum/config/admin-auth.local.json
+packages/forum/test/e2e/__runs__/
 build/
 *.log
 .tmp/

@@ -1,0 +1,20 @@
+{
+  "name": "S6: Toolbar image upload (markdown insert)",
+  "description": "admin 注入登录态 → 编辑器工具栏图片按钮真实 filechooser 上传 → markdown 插入 ![image](url)",
+  "blocks": [
+    { "type": "browser", "headless": true },
+    { "type": "setupApp", "username": "admin" },
+    { "type": "clickText", "text": "发帖" },
+    { "type": "sleep", "ms": 3000 },
+    { "type": "fillInput", "placeholder": "标题", "value": "图片上传E2E测试S6" },
+    { "type": "sleep", "ms": 300 },
+    { "type": "selectAntdOption", "label": "讨论", "nth": 0 },
+    { "type": "sleep", "ms": 500 },
+    { "type": "fillInput", "placeholder": "内容", "value": "图片上传测试", "isTextarea": true },
+    { "type": "sleep", "ms": 300 },
+    { "type": "uploadFile", "text": "图片", "filePath": "assets/upload-test.png" },
+    { "type": "sleep", "ms": 6000 },
+    { "type": "evaluate", "code": "(function(){ var ta = document.querySelector('textarea.forum-editor-content') || document.querySelector('textarea'); if(!ta) return JSON.stringify({err:'no-textarea'}); return new Promise(function(resolve){ var c=setInterval(function(){ var v=ta.value; if(v.indexOf('![image](')>=0 || v.indexOf('<img')>=0){ clearInterval(c); resolve(JSON.stringify({hasImgMarkdown: v.indexOf('![image](')>=0, hasImgHtml: v.indexOf('<img')>=0, snippet: v.substring(0,300).replace(/\\n/g,'|'), len: v.length})); } },500); setTimeout(function(){ clearInterval(c); var v=ta.value; resolve(JSON.stringify({timeout:true, hasImgMarkdown: v.indexOf('![image](')>=0, hasImgHtml: v.indexOf('<img')>=0, snippet: v.substring(0,300).replace(/\\n/g,'|'), len: v.length})); }, 20000); }); })()" },
+    { "type": "evaluate", "code": "(function(){ return document.querySelector('textarea.forum-editor-content') ? JSON.stringify({hasImgMarkdown: document.querySelector('textarea.forum-editor-content').value.indexOf('![image](')>=0, hasImgHtml: document.querySelector('textarea.forum-editor-content').value.indexOf('<img')>=0}) : 'no-textarea'; })()", "expect": "hasImgMarkdown\":true" }
+  ]
+}

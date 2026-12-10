@@ -1,0 +1,10 @@
+{
+  "name": "gm-forum-search",
+  "version": "1.0.0",
+  "description": "论坛帖子搜索云函数（BM25 相关度排序，口径与个人站一致）",
+  "main": "index.js",
+  "private": true,
+  "dependencies": {
+    "@cloudbase/node-sdk": "^3.0.0"
+  }
+}

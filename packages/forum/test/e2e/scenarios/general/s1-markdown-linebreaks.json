@@ -1,0 +1,19 @@
+{
+  "name": "S1: Markdown line breaks render correctly",
+  "description": "admin 注入登录态 → 发帖内容含单换行 → 详情页三段文本均渲染",
+  "blocks": [
+    { "type": "browser", "headless": true },
+    { "type": "setupApp", "username": "admin" },
+    { "type": "clickText", "text": "发帖" },
+    { "type": "sleep", "ms": 3000 },
+    { "type": "fillInput", "placeholder": "标题", "value": "单换行测试-验证" },
+    { "type": "sleep", "ms": 300 },
+    { "type": "selectAntdOption", "label": "讨论", "nth": 0 },
+    { "type": "sleep", "ms": 300 },
+    { "type": "fillInput", "placeholder": "内容", "value": "第一行\n第二行\n第三行", "isTextarea": true },
+    { "type": "sleep", "ms": 300 },
+    { "type": "clickText", "text": "提交" },
+    { "type": "sleep", "ms": 6000 },
+    { "type": "evaluate", "code": "(function(){ var el = document.querySelector('.post-detail-content'); if(!el) return 'no-content url:' + window.location.href; var t = el.textContent || ''; return 'has1:' + t.includes('第一行') + ' has2:' + t.includes('第二行') + ' has3:' + t.includes('第三行'); })()", "expect": "has1:true has2:true has3:true" }
+  ]
+}

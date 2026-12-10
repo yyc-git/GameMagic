@@ -1,0 +1,36 @@
+{
+  "envId": "meta3d-local-9gacdhjl439cff76",
+  "functionRoot": "cloudfunctions",
+  "hosting": {
+    "headers": [
+      {
+        "path": "/index.html",
+        "cacheControl": "no-cache, no-store, must-revalidate"
+      }
+    ]
+  },
+  "functions": [
+    {
+      "name": "gm-forum-notifications",
+      "timeout": 30,
+      "mem": 256,
+      "runtime": "Nodejs16.13",
+      "params": {},
+      "role": "QCS_SCFExcuteRole",
+      "envVariables": {
+        "GM_FORUM_DB_ENV": "prod"
+      }
+    },
+    {
+      "name": "gm-forum-search",
+      "timeout": 30,
+      "mem": 256,
+      "runtime": "Nodejs16.13",
+      "params": {},
+      "role": "QCS_SCFExcuteRole",
+      "envVariables": {
+        "GM_FORUM_DB_ENV": "prod"
+      }
+    }
+  ]
+}

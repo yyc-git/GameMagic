@@ -1,0 +1,25 @@
+.post-edit-page {
+    background: var(--bg-secondary);
+    border: 1px solid var(--border-color);
+    border-radius: var(--radius-lg);
+    padding: 24px;
+
+    .post-edit-title {
+        font-size: 20px;
+        font-weight: 700;
+        color: var(--text-primary);
+        margin: 0 0 20px;
+    }
+
+    .post-edit-actions {
+        display: flex;
+        justify-content: flex-end;
+        gap: 8px;
+        margin-top: 16px;
+
+        .ant-btn-primary {
+            background: var(--accent-primary);
+            border-color: var(--accent-primary);
+        }
+    }
+}

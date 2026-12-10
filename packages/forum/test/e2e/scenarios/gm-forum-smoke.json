@@ -1,0 +1,12 @@
+{
+  "name": "GM Forum Smoke",
+  "description": "论坛首页品牌冒烟：渲染『游戏魔法』，且旧品牌『巨大娘』与旧域名『gts-play.cn』在页面文本中出现 0 次",
+  "blocks": [
+    { "type": "browser", "headless": true, "viewport": { "width": 1280, "height": 900 } },
+    { "type": "navigate", "path": "/" },
+    { "type": "waitText", "text": "游戏魔法", "timeout": 30000 },
+    { "type": "evaluate", "code": "(function(){ return document.title; })()", "expect": "游戏魔法" },
+    { "type": "evaluate", "code": "(function(){ var t = document.body.innerText; var jrn = t.split('巨大娘').length - 1; var gts = t.split('gts-play.cn').length - 1; return 'jrn=' + jrn + ';gts=' + gts; })()", "expect": "jrn=0;gts=0" },
+    { "type": "screenshot", "name": "gm-forum-smoke" }
+  ]
+}

@@ -1,0 +1,338 @@
+.forum-header {
+    position: sticky;
+    top: 0;
+    z-index: 100;
+    background: var(--bg-secondary);
+    border-bottom: 1px solid var(--border-color);
+    height: var(--header-height);
+    display: flex;
+    align-items: center;
+    backdrop-filter: blur(8px);
+
+    .forum-header-inner {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        width: 100%;
+        height: 100%;
+        gap: 16px;
+    }
+
+    .header-left {
+        display: flex;
+        align-items: center;
+        gap: 24px;
+        flex-shrink: 0;
+    }
+
+    .header-logo {
+        font-size: 18px;
+        font-weight: 700;
+        color: var(--text-primary);
+        white-space: nowrap;
+
+        &:hover {
+            color: var(--accent-primary);
+        }
+    }
+
+    .header-nav {
+        display: flex;
+        gap: 8px;
+    }
+
+    .header-nav-link {
+        color: var(--text-secondary);
+        font-size: 14px;
+        padding: 4px 8px;
+        border-radius: var(--radius-sm);
+        transition: all var(--transition-fast);
+
+        &:hover {
+            color: var(--text-primary);
+            background: var(--bg-hover);
+        }
+    }
+
+    .header-center {
+        flex: 1;
+        max-width: 480px;
+    }
+
+    // 移动端第二行的搜索图标按钮；桌面端不显示（桌面端保持 Input.Search 形态）
+    .header-search-toggle {
+        display: none;
+    }
+
+    .header-search {
+        width: 100%;
+
+        .ant-input-affix-wrapper {
+            height: 34px;
+            padding: 0 11px;
+            background: var(--bg-tertiary);
+            border: 1px solid var(--border-color);
+            border-radius: var(--radius-md);
+            transition: border-color var(--transition-fast), box-shadow var(--transition-fast);
+
+            // antd affix 模式下内部 input 本来就无边框透明，无需 !important
+            .ant-input {
+                border: 0;
+                background: transparent;
+                box-shadow: none;
+                font-size: 13px;
+            }
+
+            .ant-input-prefix,
+            .ant-input-suffix,
+            .ant-input-clear-icon {
+                color: var(--text-muted);
+            }
+
+            &:hover {
+                border-color: var(--text-muted);
+            }
+
+            &.ant-input-affix-wrapper-focused,
+            &:focus-within {
+                border-color: var(--accent-primary);
+                box-shadow: 0 0 0 2px rgba(88, 166, 255, 0.2);
+            }
+        }
+
+        .ant-input-search-button {
+            height: 34px;
+            background: var(--bg-tertiary);
+            border-color: var(--border-color);
+            color: var(--text-secondary);
+            border-top-right-radius: 0;
+            border-bottom-right-radius: 0;
+
+            &:hover {
+                border-color: var(--accent-primary);
+                color: var(--accent-primary);
+            }
+        }
+    }
+
+    .header-right {
+        flex-shrink: 0;
+    }
+
+    .header-lang-toggle {
+        display: inline-flex;
+        align-items: center;
+        justify-content: center;
+        width: 36px;
+        height: 34px;
+        padding: 0;
+        border: 1px solid var(--border-color);
+        border-radius: var(--radius-sm);
+        background: var(--bg-tertiary);
+        color: var(--text-secondary);
+        font-size: 12px;
+        font-weight: 600;
+        cursor: pointer;
+        transition: all var(--transition-fast);
+        line-height: 1;
+        margin-right: 8px;
+        vertical-align: middle;
+
+        &:hover {
+            color: var(--accent-primary);
+            border-color: var(--accent-primary);
+            background: var(--bg-hover);
+        }
+
+        @media (max-width: 768px) {
+            width: 32px;
+            height: 30px;
+            font-size: 11px;
+        }
+    }
+
+    .header-post-btn {
+        height: 34px;
+        font-size: 13px;
+    }
+
+    .header-user-btn {
+        height: 34px;
+        font-size: 13px;
+        color: var(--text-primary);
+        border-color: var(--border-color);
+        background: var(--bg-tertiary);
+
+        &:hover {
+            border-color: var(--accent-primary) !important;
+            color: var(--accent-primary) !important;
+        }
+    }
+
+    @media (max-width: 768px) {
+        // 移动端两行：第一行 logo + 导航 + 右侧操作，第二行搜索（默认图标，点开为整行输入框）
+        height: auto;
+
+        // 两行网格：第一行 标题 + 三条导航；第二行 搜索图标 + 操作区
+        .forum-header-inner {
+            display: grid;
+            grid-template-columns: auto minmax(0, 1fr) auto;
+            grid-template-areas:
+                "logo nav nav"
+                "center center right";
+            align-items: center;
+            row-gap: 8px;
+            column-gap: 8px;
+            height: auto;
+            /* 8px 12px：.forum-container 的 0 12px 会被这条覆盖，写 0 会让头部内容贴屏幕边，
+               与下面正文的 12px 内缩对不齐（注册按钮/搜索图标顶到边） */
+            padding: 8px 12px;
+            min-width: 0;
+        }
+
+        // display:contents 让 logo 与 nav 直接成为内层 flex 项，
+        // 从而把 logo / 导航 / 右侧操作放在同一行（桌面端布局不受影响）
+        .header-left {
+            display: contents;
+        }
+
+        // logo 可收缩：不吃满固定内容宽，超长时省略号截断
+        .header-logo {
+            grid-area: logo;
+            flex: 0 1 auto;
+            min-width: 0;
+            max-width: 45vw;
+            font-size: 14px;
+            line-height: 34px;
+            height: 34px;
+            white-space: nowrap;
+            overflow: hidden;
+            text-overflow: ellipsis;
+        }
+
+        // 右侧三块统一 34 高并居中对齐，消除行内基线造成的顶部错位
+        .header-lang-toggle {
+            height: 34px;
+        }
+
+        // 导航与 logo 同在第二行之前的首行（标题 + 三条导航），吃剩余空间；
+        // <340px 极端宽度下自身横向滚动兜底
+        .header-nav {
+            grid-area: nav;
+            display: flex;
+            min-width: 0;
+            gap: 2px;
+            overflow-x: auto;
+            -webkit-overflow-scrolling: touch;
+            scrollbar-width: none;
+
+            &::-webkit-scrollbar {
+                display: none;
+            }
+        }
+
+        .header-nav-link {
+            font-size: 13px;
+            padding: 4px 6px;
+            white-space: nowrap;
+        }
+
+        // 第二行靠右：操作区
+        .header-right {
+            grid-area: right;
+            display: flex;
+            align-items: center;
+            gap: 8px;
+        }
+
+        .header-center {
+            display: flex;
+            align-items: center;
+            gap: 8px;
+            grid-area: center;
+            width: auto;
+            min-width: 0;
+            max-width: none;
+        }
+
+        .header-search-toggle {
+            display: inline-flex;
+            align-items: center;
+            justify-content: center;
+            flex: 0 0 auto;
+            width: 34px;
+            height: 34px;
+            padding: 0;
+            border: 1px solid var(--border-color);
+            border-radius: var(--radius-md);
+            background: var(--bg-tertiary);
+            color: var(--text-secondary);
+            font-size: 14px;
+            cursor: pointer;
+            transition: all var(--transition-fast);
+
+            &:hover {
+                border-color: var(--accent-primary);
+                color: var(--accent-primary);
+            }
+        }
+
+        // 展开态：搜索区独占整行（关闭按钮仍在），操作区让位，避免溢出
+        .header-center.is-open {
+            grid-column: 1 / -1;
+        }
+
+        .header-center.is-open ~ .header-right {
+            display: none;
+        }
+
+        // 折叠态只留图标按钮，展开态输入框吃掉剩余整行宽度
+        .header-center:not(.is-open) .header-search {
+            display: none;
+        }
+
+        .header-center.is-open .header-search {
+            flex: 1 1 auto;
+            width: auto;
+            min-width: 0;
+        }
+
+        // 空间紧张：发帖只留图标、用户按钮只留头像图标（下拉菜单行为不变）
+        .header-post-btn {
+            width: 34px;
+            padding-inline: 0;
+        }
+
+        .header-post-btn .ant-btn-icon {
+            margin-right: 0;
+        }
+
+        .header-post-btn > span:not(.ant-btn-icon) {
+            display: none;
+        }
+
+        .header-user-btn {
+            width: 34px;
+            padding-inline: 0;
+        }
+
+        .header-user-btn > span:not(.ant-btn-icon) {
+            display: none;
+        }
+
+        // 未登录态：登录按钮只留图标（注册是主 CTA，保留文字）
+        .header-right .ant-btn:not(.ant-btn-primary) {
+            height: 34px;
+            width: 34px;
+            padding-inline: 0;
+        }
+
+        .header-right .ant-btn:not(.ant-btn-primary) .ant-btn-icon {
+            margin-right: 0;
+        }
+
+        .header-right .ant-btn:not(.ant-btn-primary) > span:not(.ant-btn-icon) {
+            display: none;
+        }
+    }
+}
