@@ -203,3 +203,16 @@ and(/^gm_forum_users_local 中应存在 username "([^"]+)" 且 role "([^"]+)"$/,
 4. 邮件日报 / 中文翻译未移植（D3/D14），`TRANSLATE_ENABLED=false`。
 5. 指向 GTS 的外链已全删，GameMagic 自己的站点/社区地址待兄弟给。
 6. 9 个 `gm_forum_*` 生产集合尚未创建（本轮只建了 `_local` 九个并回读确认）；线上启用前需跑 `create-gm-collections.ts --apply`。
+
+## 九、部署（C3）
+
+| 项 | 值 |
+|---|---|
+| 托管 | CloudBase hosting（同 env `meta3d-local-9gacdhjl439cff76`），cloudPath = **`gm_forum/`** |
+| 线上地址 | `https://meta3d-local-9gacdhjl439cff76-1302358347.tcloudbaseapp.com/gm_forum/` |
+| 生产集合 | 9 个 `gm_forum_*`（`users/tags/posts/comments/search_index/images/likes/notifications/subscriptions`）已建 + ACL `CUSTOM / {"read":true,"write":true}` + 9 个预设分类已 seed |
+| 云函数 | `gm-forum-search`、`gm-forum-notifications` 已部署，`GM_FORUM_DB_ENV=prod`（runtime 继承 `Nodejs10.15`，代码已核无 Node10 不支持的语法） |
+| 构建 | `BASE_PATH` 改为 `/gm_forum`（分享链接前缀），`publicPath:'auto'` 未动；产物 `dist/js/main.ee67badb.js` |
+| 线上验收 | HTTP 200；标题/正文「游戏魔法」、`巨大娘/gts-play` 0 命中；9 个分类全部渲染；搜索返回「找到 0 条结果」且**无 FUNCTIONS_NOT_FOUND**（生产集合为空，属预期） |
+
+> 本地 dev-server 已停（用完即杀）。线上与本地数据集分离（`gm_forum_*` vs `gm_forum_*_local`）。

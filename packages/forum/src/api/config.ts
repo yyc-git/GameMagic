@@ -59,6 +59,8 @@ export function getCollectionName(baseName: string, options: CollectionResolveOp
 
 /**
  * 论坛部署路径（也用于拼接分享链接）。
- * GameMagic 暂无主域/托管子路径（D13）：空串，分享链接由运行时 origin + pathname 自然拼接。
+ * 生产托管在 CloudBase hosting 的 /gm_forum/ 直连地址下：
+ * https://meta3d-local-9gacdhjl439cff76-1302358347.tcloudbaseapp.com/gm_forum/
+ * 分享链接形如 <origin>/gm_forum/#/post/<postId>?language=<lang>。
  */
-export const BASE_PATH = '';
+export const BASE_PATH = '/gm_forum';
