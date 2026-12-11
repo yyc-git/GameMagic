@@ -81,7 +81,7 @@ defineFeature(feature, (test) => {
     let host: ModHost;
     let statuses: ModStatus[] = [];
 
-    given(/^GET \/api\/mods 返回 4 个 manifest：(.+)$/, (idsText: string) => {
+    given(/^GET \/api\/mods 返回 3 个 manifest：(.+)$/, (idsText: string) => {
       const ids = idsText.split("、").map((item) => item.trim());
       manifests = ids.map(manifestOf);
     });
@@ -89,10 +89,10 @@ defineFeature(feature, (test) => {
       host = new ModHost("0.2.0");
       statuses = await host.load({ fetchManifests: async () => manifests, importModule: okImport });
     });
-    then(/^4 个模组都应被接受$/, () => {
-      expect(statuses.filter((item) => item.status === "loaded")).toHaveLength(4);
+    then(/^3 个模组都应被接受$/, () => {
+      expect(statuses.filter((item) => item.status === "loaded")).toHaveLength(3);
     });
-    and(/^window\.__GM_MOD_HOST__\.loaded 应包含这 4 个 id$/, () => {
+    and(/^window\.__GM_MOD_HOST__\.loaded 应包含这 3 个 id$/, () => {
       const loaded = host.globals().loaded;
       for (const manifest of manifests) {
         expect(loaded).toContain(manifest.id);
@@ -107,7 +107,7 @@ defineFeature(feature, (test) => {
     let statuses: ModStatus[] = [];
 
     given(/^某个 manifest 的 protocolRange 为 "([^"]+)"$/, (range: string) => {
-      manifests = [{ ...manifestOf("flow-deploy"), protocolRange: range }, manifestOf("flow-new-game")];
+      manifests = [{ ...manifestOf("flow-run-game"), protocolRange: range }, manifestOf("flow-new-game")];
     });
     when(/^宿主以当前 GM_PROTOCOL_VERSION "([^"]+)" 校验$/, async (version: string) => {
       host = new ModHost(version);
@@ -130,10 +130,10 @@ defineFeature(feature, (test) => {
     let host: ModHost;
     let statuses: ModStatus[] = [];
 
-    given(/^flow-deploy 的 dist\/static\/js\/main\.js 不存在$/, () => {
-      const deploy = manifestOf("flow-deploy");
+    given(/^flow-run-game 的 dist\/static\/js\/main\.js 不存在$/, () => {
+      const deploy = manifestOf("flow-run-game");
       manifests = [
-        { ...deploy, entryUrl: "/mods/flow-deploy/dist/static/js/missing.js" },
+        { ...deploy, entryUrl: "/mods/flow-run-game/dist/static/js/missing.js" },
         manifestOf("flow-new-game")
       ];
     });
@@ -149,12 +149,12 @@ defineFeature(feature, (test) => {
         }
       });
     });
-    then(/^flow-deploy 状态应为 error$/, () => {
+    then(/^flow-run-game 状态应为 error$/, () => {
       expect(statuses[0].status).toBe("error");
     });
     and(/^错误信息应包含缺失的产物路径$/, () => {
       expect(`${statuses[0].detail} ${statuses[0].reasons.join(" ")}`).toContain(
-        "/mods/flow-deploy/dist/static/js/missing.js"
+        "/mods/flow-run-game/dist/static/js/missing.js"
       );
     });
     and(/^flow-new-game 仍应加载成功$/, () => {
@@ -232,7 +232,7 @@ defineFeature(feature, (test) => {
     let statuses: ModStatus[] = [];
 
     given(/^某 manifest 的 permissions 包含 "([^"]+)"$/, (permission: string) => {
-      manifests = [{ ...manifestOf("flow-deploy"), permissions: [permission] }];
+      manifests = [{ ...manifestOf("flow-run-game"), permissions: [permission] }];
     });
     when(/^宿主校验 permissions$/, async () => {
       const host = new ModHost("0.2.0");

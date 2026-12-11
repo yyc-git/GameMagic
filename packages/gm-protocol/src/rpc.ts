@@ -226,13 +226,6 @@ export interface RunResult {
   pid?: number;
 }
 
-export interface ShipResult {
-  ok: boolean;
-  url: string;
-  error?: string;
-  hint?: string;
-}
-
 // fs.*
 
 export interface FsStatParams {

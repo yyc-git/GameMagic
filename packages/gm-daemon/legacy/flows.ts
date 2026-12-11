@@ -1,9 +1,7 @@
-import { spawn, spawnSync } from "node:child_process";
+import { spawn } from "node:child_process";
 import * as fs from "node:fs";
 import * as path from "node:path";
-import { pathToFileURL } from "node:url";
 import { listCheckpoints } from "gm-kernel";
-import { resolveTcbEntry, TCB_ENTRY_HINT, tcbEnsure } from "../src/tcb";
 import { assertSpawnEnv, sanitizeChildEnv } from "../src/env";
 
 /**
@@ -75,7 +73,7 @@ function replaceInTree(dir: string, metaDir: string, from: string, rawValue: unk
 
 export async function create(ctx: LegacyContext): Promise<unknown> {
   const dir = ctx.projectDir;
-  const steps = ["create-dir", "copy-template", "snapshot", "replace-requirement", "init-meta"];
+  const steps = ["create-dir", "copy-template", "replace-placeholders", "snapshot", "init-meta"];
   ctx.append("task.started", { flow: "new", steps });
 
   fs.mkdirSync(dir, { recursive: true });
@@ -84,11 +82,12 @@ export async function create(ctx: LegacyContext): Promise<unknown> {
   fs.cpSync(ctx.templateDir, dir, { recursive: true });
   ctx.append("step.done", { step: "copy-template" });
 
+  replaceInTree(dir, ctx.metaDir, "{{REQUIREMENT}}", ctx.requirement);
+  replaceInTree(dir, ctx.metaDir, "{{PROJECT_NAME}}", ctx.name ?? ctx.projectId);
+  ctx.append("step.done", { step: "replace-placeholders" });
+
   const checkpoint = ctx.snapshot("scaffold");
   ctx.append("step.done", { step: "snapshot", checkpoint: checkpoint.seq });
-
-  replaceInTree(dir, ctx.metaDir, "{{REQUIREMENT}}", ctx.requirement);
-  ctx.append("step.done", { step: "replace-requirement" });
 
   fs.mkdirSync(path.join(dir, ctx.metaDir, "events"), { recursive: true });
   fs.mkdirSync(path.join(dir, ctx.metaDir, "checkpoints"), { recursive: true });
@@ -113,7 +112,7 @@ export async function create(ctx: LegacyContext): Promise<unknown> {
   ctx.saveTask({
     steps,
     index: steps.length - 1,
-    checkpoints: [{ seq: checkpoint.seq, step: 2, label: checkpoint.label }]
+    checkpoints: [{ seq: checkpoint.seq, step: 3, label: checkpoint.label }]
   });
 
   ctx.append("project.created", { name: ctx.name, requirement: ctx.requirement });
@@ -178,69 +177,4 @@ export async function run(ctx: LegacyContext): Promise<{ url: string; pid?: numb
   throw new Error(`没有可用端口: ${lastError}`);
 }
 
-export async function ship(ctx: LegacyContext): Promise<{
-  ok: boolean;
-  url: string;
-  error?: string;
-  hint?: string;
-  dryRun?: boolean;
-  args?: string[];
-}> {
-  const safeId = /^[A-Za-z0-9._-]+$/.test(ctx.projectId) && !ctx.projectId.includes("..");
-  if (!safeId) {
-    ctx.append("error.deploy", { flow: "deploy", message: "项目 id 不合法，拒绝部署" });
-    throw new Error("项目 id 不合法，拒绝部署");
-  }
-  const envId = "meta3d-local-9gacdhjl439cff76";
-  const target = `/games/${ctx.projectId}/`;
-  const args = ["hosting", "deploy", ".", target, "-e", envId];
-  const localUrl = pathToFileURL(path.join(ctx.projectDir, "index.html")).href;
-  ctx.append("task.started", { flow: "deploy", steps: ["ensure-login", "upload", "report"] });
-
-  if (process.env.GM_DEPLOY_DRY_RUN === "1") {
-    ctx.append("step.done", { step: "upload", dryRun: true, args });
-    ctx.append("task.done", { dryRun: true });
-    return { ok: true, url: `https://${envId}.tcloudbaseapp.com${target}`, dryRun: true, args };
-  }
-
-  const auth = await tcbEnsure({});
-  if (!auth.ok) {
-    ctx.append("error.deploy", { flow: "deploy", message: auth.hint ?? "tcb 登录失败" });
-    return { ok: false, url: localUrl, error: "tcb 登录失败", hint: auth.hint };
-  }
-  const entry = resolveTcbEntry();
-  if (!entry) {
-    ctx.append("error.deploy", { flow: "deploy", message: "未找到 tcb CLI" });
-    return { ok: false, url: localUrl, error: "未找到 tcb CLI", hint: TCB_ENTRY_HINT };
-  }
-  const result = spawnSync(process.execPath, [entry, ...args], {
-    cwd: ctx.projectDir,
-    shell: false,
-    encoding: "utf8",
-    timeout: 120000,
-    windowsHide: true,
-    // N2: same rule as the canonical flows — filtered env, never process.env.
-    env: assertSpawnEnv(sanitizeChildEnv())
-  });
-  if (result.status === 0) {
-    const url = `https://${envId}.tcloudbaseapp.com${target}`;
-    ctx.append("step.done", { step: "upload", url });
-    ctx.append("task.done", { url });
-    return { ok: true, url };
-  }
-  const error = (result.stderr || result.stdout || result.error?.message || "tcb 部署失败").trim();
-  ctx.append("error.deploy", { flow: "deploy", message: error });
-  return {
-    ok: false,
-    url: localUrl,
-    error,
-    hint: `CloudBase 部署失败，已回退到本地静态 URL。tcb 入口: ${entry}`
-  };
-}
-
-export function routeFor(action: string): string | null {
-  return action === "ship" ? "deploy" : null;
-}
-
-export { resolveTcbEntry, TCB_ENTRY_HINT };
 export const checkpointCount = listCheckpoints;

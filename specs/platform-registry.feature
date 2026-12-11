@@ -56,7 +56,7 @@ Feature: 平台模组注册表只认种类
     And 不需要修改任何集中式模组配置文件
 
   Scenario: 源码中不出现具体模组 id
-    When 搜索 packages 下所有 gm-* 的 src 中的 flow-ai-edit flow-new-game flow-run-game flow-deploy
+    When 搜索 packages 下所有 gm-* 的 src 中的 flow-ai-edit flow-new-game flow-run-game
     Then 搜索结果应为空
 
   Scenario: RPC 暴露平台模组视图

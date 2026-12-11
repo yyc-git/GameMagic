@@ -6,12 +6,28 @@ import { createProject, getEvents, listProjects, undoProject } from "../src/core
 
 const feature = loadFeature(path.join(__dirname, "create-project.feature"));
 
+interface StoredTask {
+  checkpoints: Array<{ seq: number; step: number; label: string }>;
+}
+
+function taskOf(root: string, projectId: string): StoredTask {
+  return JSON.parse(
+    fs.readFileSync(path.join(root, projectId, ".gamemagic", "task.json"), "utf8")
+  ) as StoredTask;
+}
+
+function checkpointHtml(root: string, projectId: string, seq: number, label: string): string {
+  return fs.readFileSync(
+    path.join(root, projectId, ".gamemagic", "checkpoints", `${seq}-${label}`, "index.html"),
+    "utf8"
+  );
+}
+
 defineFeature(feature, (test) => {
-  test("建项目后事件流有记录，撤销后回退", ({ given, when, then, and }) => {
+  test("建项目后撤销到基线不弃项目", ({ given, when, then, and }) => {
     let root = "";
     let projectId = "";
-    let snapshotStep = -1;
-    let undoResult: { index: number } | null = null;
+    let undoError: Error | null = null;
 
     given(/^一个空的游戏项目根目录$/, () => {
       root = fs.mkdtempSync(path.join(os.tmpdir(), "gm-daemon-bdd-"));
@@ -29,6 +45,15 @@ defineFeature(feature, (test) => {
       const html = fs.readFileSync(path.join(root, projectId, "index.html"), "utf8");
       expect(html).toContain("做一个方块跳跃游戏");
       expect(html).not.toContain("{{REQUIREMENT}}");
+      expect(html).not.toContain("{{PROJECT_NAME}}");
+    });
+
+    and(/^第一个检查点应包含占位符已替换的 index.html$/, () => {
+      const checkpoint = taskOf(root, projectId).checkpoints[0];
+      expect(checkpoint).toBeTruthy();
+      const html = checkpointHtml(root, projectId, checkpoint.seq, checkpoint.label);
+      expect(html).not.toContain("{{REQUIREMENT}}");
+      expect(html).not.toContain("{{PROJECT_NAME}}");
     });
 
     and(/^事件流至少有一条记录$/, () => {
@@ -36,28 +61,29 @@ defineFeature(feature, (test) => {
     });
 
     when(/^我撤销一步$/, () => {
-      const taskFile = path.join(root, projectId, ".gamemagic", "task.json");
-      const task = JSON.parse(fs.readFileSync(taskFile, "utf8")) as {
-        checkpoints: { step: number }[];
-      };
-      snapshotStep = task.checkpoints[task.checkpoints.length - 1].step;
-      undoResult = undoProject(projectId);
+      try {
+        undoProject(projectId);
+      } catch (err) {
+        undoError = err as Error;
+      }
     });
 
-    then(/^index.html 应回退为占位符$/, () => {
+    then(/^撤销应报 "nothing to undo"$/, () => {
+      expect(undoError?.message).toMatch(/nothing to undo/);
+    });
+
+    and(/^index.html 不应包含占位符$/, () => {
       const html = fs.readFileSync(path.join(root, projectId, "index.html"), "utf8");
-      expect(html).toContain("{{REQUIREMENT}}");
+      expect(html).not.toContain("{{REQUIREMENT}}");
+      expect(html).not.toContain("{{PROJECT_NAME}}");
     });
 
-    and(/^项目应不在项目列表中$/, () => {
-      expect(listProjects().some((item) => item.id === projectId)).toBe(false);
+    and(/^项目应仍在项目列表中$/, () => {
+      expect(listProjects().some((item) => item.id === projectId)).toBe(true);
     });
 
-    and(/^事件流应包含 task.undo 且 index 与快照步号一致$/, () => {
-      const undoEvent = getEvents(projectId).find((item) => item.type === "task.undo");
-      expect(undoEvent).toBeTruthy();
-      expect(undoResult?.index).toBe(snapshotStep);
-      expect(undoResult?.index).toBe(undoEvent?.payload.toStep);
+    and(/^事件流不应包含 project\.revoked$/, () => {
+      expect(getEvents(projectId).some((item) => item.type === "project.revoked")).toBe(false);
     });
   });
 });

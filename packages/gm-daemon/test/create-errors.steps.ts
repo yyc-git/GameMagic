@@ -2,7 +2,7 @@ import * as fs from "node:fs";
 import * as os from "node:os";
 import * as path from "node:path";
 import { defineFeature, loadFeature } from "jest-cucumber";
-import { createProject, flowRoute, getEvents, listProjects } from "../src/core";
+import { createProject, getEvents, listProjects } from "../src/core";
 
 const feature = loadFeature(path.join(__dirname, "..", "..", "..", "specs", "create-errors.feature"));
 
@@ -107,8 +107,8 @@ defineFeature(feature, (test) => {
       expect(createError?.message).toMatch(/不加载 legacy/);
     });
 
-    and(/^flowRoute "([^"]+)" 应为 null$/, (route: string) => {
-      expect(flowRoute(route)).toBeNull();
+    and(/^项目目录不应被创建$/, () => {
+      expect(fs.existsSync(path.join(root, "v02-proj"))).toBe(false);
     });
   });
 });

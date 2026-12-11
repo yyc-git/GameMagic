@@ -7,6 +7,51 @@ function ref(projectId: string, path: string): PathRef {
   return { root: "project", projectId, path };
 }
 
+/**
+ * Explicit same-name rebuild of old revoked data: clear the stale business
+ * files plus task/checkpoints/archive so the directory is not silently reused.
+ */
+async function clearRevokedProject(input: OpContext, projectId: string): Promise<boolean> {
+  let config: { revoked?: boolean };
+  try {
+    const read = await input.ctx.rpc.call<{ content: string }>(RPC.fs.read, {
+      ref: ref(projectId, ".gamemagic/config.json")
+    });
+    config = JSON.parse(read.content) as { revoked?: boolean };
+  } catch {
+    return false;
+  }
+  if (config.revoked !== true) {
+    return false;
+  }
+  let entries: { name: string; kind: string }[] = [];
+  try {
+    const listing = await input.ctx.rpc.call<{ entries: { name: string; kind: string }[] }>(
+      RPC.fs.list,
+      { ref: ref(projectId, ".") }
+    );
+    entries = listing.entries;
+  } catch {
+    entries = [];
+  }
+  for (const entry of entries) {
+    if (entry.name === ".gamemagic") {
+      continue;
+    }
+    await input.ctx.rpc.call(RPC.fs.rm, {
+      ref: ref(projectId, entry.name),
+      recursive: true
+    });
+  }
+  for (const name of ["task.json", "checkpoints", "checkpoints-archive", "config.json"]) {
+    await input.ctx.rpc.call(RPC.fs.rm, {
+      ref: ref(projectId, `.gamemagic/${name}`),
+      recursive: true
+    });
+  }
+  return true;
+}
+
 function escapeHtml(value: string): string {
   return String(value)
     .replace(/&/g, "&amp;")
@@ -72,6 +117,7 @@ const instantiate: OpHandler = async (input): Promise<OpResult> => {
   }
   const placeholders = stringArray(input.params.replace);
   const values = placeholderValues(input);
+  const reset = await clearRevokedProject(input, projectId);
 
   await input.ctx.rpc.call(RPC.fs.mkdir, {
     ref: ref(projectId, "."),
@@ -117,8 +163,8 @@ const instantiate: OpHandler = async (input): Promise<OpResult> => {
     }
   }
 
-  input.state.asset = { assetId, copied, replacedFiles };
-  return { detail: { assetId, files: copied, replacedFiles, placeholders } };
+  input.state.asset = { assetId, copied, replacedFiles, reset };
+  return { detail: { assetId, files: copied, replacedFiles, placeholders, reset } };
 };
 
 export const assetOps: Record<string, OpHandler> = {

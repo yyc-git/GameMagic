@@ -271,24 +271,6 @@ function requireTaskState(value: unknown): TaskState {
 
 // state.*
 
-function configPath(projectId: string): string {
-  return path.join(storeFor(projectId).root, META_DIR, "config.json");
-}
-
-function readConfig(projectId: string): Record<string, unknown> {
-  try {
-    return JSON.parse(fs.readFileSync(configPath(projectId), "utf8")) as Record<string, unknown>;
-  } catch {
-    return {};
-  }
-}
-
-function writeConfig(projectId: string, config: Record<string, unknown>): void {
-  const file = configPath(projectId);
-  fs.mkdirSync(path.dirname(file), { recursive: true });
-  fs.writeFileSync(file, JSON.stringify(config, null, 2), "utf8");
-}
-
 function stateSnapshot(params: any): unknown {
   const label = params.label === undefined ? "checkpoint" : requireString(params.label, "label");
   if (params.step !== undefined) {
@@ -353,12 +335,6 @@ function stateUndo(params: any): unknown {
     { fromStep, toStep: next.index, undoneStep: undone?.step ?? null },
     "user"
   );
-  if (next.cursor === 0) {
-    const config = readConfig(params.projectId);
-    config.revoked = true;
-    writeConfig(params.projectId, config);
-    emitEvent(params.projectId, "project.revoked", { id: params.projectId }, "user");
-  }
   return { task: next, restoredSeq: target?.seq ?? 0, undoneStep: undone?.step ?? 0 };
 }
 
@@ -380,13 +356,6 @@ function stateRedo(params: any): unknown {
     { fromStep, toStep: next.index, redoneStep: target?.step ?? null },
     "user"
   );
-  if (next.cursor > 0) {
-    const config = readConfig(params.projectId);
-    if (config.revoked === true) {
-      delete config.revoked;
-      writeConfig(params.projectId, config);
-    }
-  }
   return { task: next, restoredSeq: target?.seq ?? 0, redoneStep: target?.step ?? 0 };
 }
 

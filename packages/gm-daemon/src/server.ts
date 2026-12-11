@@ -5,14 +5,12 @@ import {
   addSseClient,
   assertProjectId,
   createProject,
-  flowRoute,
   getEvents,
   health,
   listMods,
   listProjects,
   removeSseClient,
   runProject,
-  shipProject,
   undoProject
 } from "./core";
 import { arch, DEV_ORIGIN, uiDist } from "./config";
@@ -249,7 +247,6 @@ async function handleLegacyRest(
       return;
     }
     const action = match[2];
-    const shipRoute = flowRoute("ship");
     if (!action && req.method === "GET") {
       sendJson(res, 200, getEvents(projectId));
       return;
@@ -260,10 +257,6 @@ async function handleLegacyRest(
     }
     if (action === "run" && req.method === "POST") {
       sendJson(res, 200, await runProject(projectId));
-      return;
-    }
-    if (shipRoute && action === shipRoute && req.method === "POST") {
-      sendJson(res, 200, await shipProject(projectId));
       return;
     }
     if (action === "undo" && req.method === "POST") {

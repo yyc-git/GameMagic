@@ -3,13 +3,13 @@ import * as fs from "node:fs";
 import * as path from "node:path";
 import {
   appendEvent,
-  listCheckpoints,
   loadModules,
   loadTask,
   readEvents,
   restore,
   saveTask,
-  snapshot
+  snapshot,
+  undo as kernelUndo
 } from "gm-kernel";
 import { GM_PROTOCOL_VERSION } from "gm-protocol";
 import type { KernelEvent, Store, TaskState } from "gm-kernel";
@@ -19,8 +19,7 @@ import type {
   HealthResponse,
   HermesStatus,
   ProjectSummary,
-  RunResult,
-  ShipResult
+  RunResult
 } from "gm-shared";
 import { arch, DAEMON_VERSION, moduleRoots, META_DIR, projectsRoot, templateDir } from "./config";
 import { assertSpawnEnv, sanitizeChildEnv } from "./env";
@@ -146,14 +145,31 @@ function readConfig(projectId: string): Record<string, unknown> {
   }
 }
 
-function writeConfig(projectId: string, config: Record<string, unknown>): void {
-  const metaDir = path.join(storeFor(projectId).root, META_DIR);
-  fs.mkdirSync(metaDir, { recursive: true });
-  fs.writeFileSync(path.join(metaDir, "config.json"), JSON.stringify(config, null, 2), "utf8");
-}
-
 function isRevoked(projectId: string): boolean {
   return readConfig(projectId).revoked === true;
+}
+
+/**
+ * Same-name rebuild of a project that old data marked revoked: drop the old
+ * business files plus task/checkpoints/archive before instantiating, so a
+ * stale directory is never silently reused.
+ */
+function resetRevokedProject(projectId: string): boolean {
+  const store = storeFor(projectId);
+  if (!fs.existsSync(store.root) || !isRevoked(projectId)) {
+    return false;
+  }
+  for (const ent of fs.readdirSync(store.root, { withFileTypes: true })) {
+    if (ent.name === META_DIR) {
+      continue;
+    }
+    fs.rmSync(path.join(store.root, ent.name), { recursive: true, force: true });
+  }
+  const meta = path.join(store.root, META_DIR);
+  for (const name of ["task.json", "config.json", "checkpoints", "checkpoints-archive"]) {
+    fs.rmSync(path.join(meta, name), { recursive: true, force: true });
+  }
+  return true;
 }
 
 export function listProjects(): ProjectSummary[] {
@@ -268,17 +284,7 @@ function invokeLegacyModule(action: string, data: {
   if (action === "run") {
     return Promise.resolve(flows.run(context as never));
   }
-  if (action === "ship") {
-    return Promise.resolve(flows.ship(context as never));
-  }
   throw new Error(`未找到流程模组: ${action}`);
-}
-
-export function flowRoute(action: string): string | null {
-  if (arch() !== "v01") {
-    return null;
-  }
-  return legacyFlows().routeFor(action);
 }
 
 function recordCreateError(projectId: string | null, message: string): void {
@@ -322,7 +328,7 @@ export async function createProject(input: {
     recordCreateError(id, "缺少需求描述");
     throw new Error("缺少需求描述");
   }
-  if (fs.existsSync(storeFor(id).root)) {
+  if (fs.existsSync(storeFor(id).root) && !resetRevokedProject(id)) {
     recordCreateError(id, `项目已存在: ${id}`);
     throw new Error(`项目已存在: ${id}`);
   }
@@ -341,52 +347,28 @@ export async function runProject(projectId: string): Promise<RunResult> {
   return result;
 }
 
-export async function shipProject(projectId: string): Promise<ShipResult> {
-  if (isRevoked(projectId)) {
-    throw new Error("项目已撤销，无法部署");
-  }
-  return (await invokeLegacyModule("ship", { id: projectId })) as ShipResult;
-}
-
 export function undoProject(projectId: string): TaskState {
   const store = storeFor(projectId);
   const task = loadTask(store);
   if (!task) {
     throw new Error("没有可撤销的任务");
   }
-  const fromStep = task.index;
-  const cp = task.checkpoints[task.checkpoints.length - 1];
-  if (!cp) {
+  if (task.cursor <= 0) {
     throw new Error("nothing to undo");
   }
-  const undoneSteps = task.steps.slice(cp.step + 1, fromStep + 1);
-  const target = listCheckpoints(store).find((item) => item.seq === cp.seq);
-  restore(store, cp.seq);
-  if (target) {
-    fs.rmSync(target.dir, { recursive: true, force: true });
-  }
-  task.checkpoints.pop();
-  task.cursor = task.checkpoints.length - 1;
-  task.index = cp.step;
-  saveTask(store, task);
-  const next = task;
+  const fromStep = task.index;
+  const undone = task.checkpoints[task.cursor];
+  const next = kernelUndo(store, task);
   const event = appendEvent(store, {
     type: "task.undo",
     actor: "user",
-    payload: { fromStep, toStep: next.index, undoneSteps }
+    payload: {
+      fromStep,
+      toStep: next.index,
+      undoneSteps: undone ? task.steps.slice(undone.step + 1, fromStep + 1) : []
+    }
   });
   broadcast(projectId, event);
-  if (next.checkpoints.length === 0) {
-    const config = readConfig(projectId);
-    config.revoked = true;
-    writeConfig(projectId, config);
-    const revoked = appendEvent(store, {
-      type: "project.revoked",
-      actor: "user",
-      payload: { id: projectId }
-    });
-    broadcast(projectId, revoked);
-  }
   return next;
 }
 

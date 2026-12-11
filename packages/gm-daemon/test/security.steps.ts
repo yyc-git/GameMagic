@@ -6,7 +6,6 @@ import * as path from "node:path";
 import { defineFeature, loadFeature } from "jest-cucumber";
 import { createProject } from "../src/core";
 import { createApp } from "../src/server";
-import { run as deployRun } from "../../../platform-modules/flow-deploy/src/index";
 
 const feature = loadFeature(path.join(__dirname, "..", "..", "..", "specs", "security.feature"));
 
@@ -188,51 +187,6 @@ defineFeature(feature, (test) => {
 
     and(/^项目目录不应被创建$/, () => {
       expect(fs.existsSync(path.join(projectsRoot, "cors-proj"))).toBe(false);
-    });
-  });
-
-  test("恶意 projectId 的部署被拒绝且不执行", ({ given, when, then, and }) => {
-    let deployError: Error | null = null;
-
-    given(/^daemon 已在临时端口启动并带安全根目录$/, () => {
-      expect(port).toBeGreaterThan(0);
-    });
-
-    when(/^直接以恶意 projectId 调用 flow-deploy$/, async () => {
-      const ctx = {
-        project: { id: "a&mkdir INJECTED &" },
-        append: () => undefined,
-        log: () => undefined,
-        rpc: { call: () => Promise.reject(new Error("should not be called")) }
-      };
-      try {
-        await deployRun(ctx as any);
-      } catch (err) {
-        deployError = err as Error;
-      }
-    });
-
-    then(/^应报 projectId 不合法$/, () => {
-      expect(deployError?.message).toMatch(/不合法/);
-    });
-
-    and(/^不应创建 INJECTED 目录$/, () => {
-      expect(fs.existsSync(path.join(projectsRoot, "INJECTED"))).toBe(false);
-      expect(fs.existsSync(path.join(process.cwd(), "INJECTED"))).toBe(false);
-    });
-
-    when(/^通过 HTTP 以恶意 projectId 请求部署$/, async () => {
-      const malformed = encodeURIComponent("a&mkdir INJECTED &");
-      last = await rawRequest({ method: "POST", path: `/api/projects/${malformed}/deploy` });
-    });
-
-    then(/^应返回 (\d+)$/, (status: string) => {
-      expect(last?.status).toBe(Number(status));
-    });
-
-    and(/^项目根不应出现 INJECTED$/, () => {
-      expect(fs.existsSync(path.join(projectsRoot, "INJECTED"))).toBe(false);
-      expect(fs.existsSync(path.join(projectsRoot, "a&mkdir INJECTED &", "INJECTED"))).toBe(false);
     });
   });
 

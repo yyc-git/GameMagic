@@ -13,6 +13,7 @@ import {
   snapshot
 } from "../src";
 import { dispatch } from "../../gm-daemon/src/rpc";
+import { listProjects } from "../../gm-daemon/src/core";
 import type { Store, TaskState } from "../src/types";
 
 const feature = loadFeature(
@@ -279,7 +280,7 @@ defineFeature(feature, (test) => {
     });
   });
 
-  test("撤销到基线触发项目撤销且仍可重做", ({ given, when, then, and }) => {
+  test("撤销到基线不弃项目", ({ given, when, then, and }) => {
     given(/^项目 "demo" 已创建并记录了 scaffold 检查点$/, () => baseSetup());
     given(/^task\.json 中 cursor 为 0$/, () => expect(task().cursor).toBe(0));
 
@@ -288,25 +289,41 @@ defineFeature(feature, (test) => {
       expect(task().cursor).toBe(1);
       expect(task().checkpoints[0].label).toContain("scaffold");
     });
+    let baselineError: unknown = null;
     when(/^调用 state\.undo 回退到 cursor 0$/, async () => {
       const next = await stateUndo();
       expect(next.cursor).toBe(0);
     });
-    then(/^应写入事件 project\.revoked$/, () => {
-      expect(eventTypes()).toContain("project.revoked");
-      expect(isRevoked()).toBe(true);
+    then(/^应写入事件 task\.undo$/, () => {
+      expect(eventTypes()).toContain("task.undo");
     });
-    and(/^项目在列表中应不可见$/, () => {
-      expect(isRevoked()).toBe(true);
+    and(/^不应写入事件 project\.revoked$/, () => {
+      expect(eventTypes()).not.toContain("project.revoked");
+      expect(isRevoked()).toBe(false);
+    });
+    and(/^项目在列表中应可见$/, () => {
+      expect(isRevoked()).toBe(false);
+      expect(listProjects().some((item) => item.id === PROJECT_ID)).toBe(true);
+    });
+    when(/^再次调用 state\.undo$/, async () => {
+      try {
+        await stateUndo();
+      } catch (err) {
+        baselineError = err;
+      }
+    });
+    then(/^应抛出 "nothing to undo"$/, () => {
+      expect((baselineError as Error)?.message).toMatch(/nothing to undo/);
+    });
+    and(/^项目应仍在项目列表中$/, () => {
+      expect(isRevoked()).toBe(false);
+      expect(listProjects().some((item) => item.id === PROJECT_ID)).toBe(true);
     });
     when(/^调用 state\.redo$/, async () => {
       await stateRedo();
     });
-    then(/^revoked 标记应随快照回滚$/, () => {
-      expect(isRevoked()).toBe(false);
-    });
-    and(/^项目应重新可见$/, () => {
-      expect(isRevoked()).toBe(false);
+    then(/^项目文件应恢复到 seq 2 的快照$/, () => {
+      expect(hash(indexFile())).toBe(cpHash(2));
     });
   });
 

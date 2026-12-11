@@ -19,4 +19,4 @@ Feature: 创建失败事件
     Given v0.2 架构
     When 创建名为 "v02-proj" 需求为 "x" 的项目
     Then 创建应报不加载 legacy
-    And flowRoute "ship" 应为 null
+    And 项目目录不应被创建

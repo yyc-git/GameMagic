@@ -25,15 +25,6 @@ Feature: 安全回归
     Then 应返回 403
     And 项目目录不应被创建
 
-  Scenario: 恶意 projectId 的部署被拒绝且不执行
-    Given daemon 已在临时端口启动并带安全根目录
-    When 直接以恶意 projectId 调用 flow-deploy
-    Then 应报 projectId 不合法
-    And 不应创建 INJECTED 目录
-    When 通过 HTTP 以恶意 projectId 请求部署
-    Then 应返回 400
-    And 项目根不应出现 INJECTED
-
   Scenario: 静态服务器拒绝兄弟前缀穿越
     Given daemon 已在临时端口启动并带安全根目录
     When 请求 "/..%2fdist-evil/x"
