@@ -1,0 +1,9 @@
+{
+  "name": "platform-project",
+  "id": "platform-project",
+  "kind": "platform.project",
+  "version": "0.3.0",
+  "entry": "dist/static/js/main.js",
+  "protocolRange": "^0.2.0",
+  "layer": "platform"
+}

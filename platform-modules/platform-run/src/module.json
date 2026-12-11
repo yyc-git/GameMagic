@@ -1,0 +1,46 @@
+{
+  "schemaVersion": 1,
+  "label": "运行游戏",
+  "description": "启动进程、健康检查、返回 URL；可选冒烟",
+  "enabled": true,
+  "priority": 100,
+  "params": {
+    "type": "object",
+    "additionalProperties": false,
+    "properties": {
+      "port": {
+        "type": "number",
+        "title": "端口",
+        "minimum": 43200,
+        "maximum": 43209,
+        "x-ui": { "control": "number", "order": 1 }
+      },
+      "smoke": {
+        "type": "boolean",
+        "title": "运行冒烟",
+        "default": false,
+        "x-ui": { "control": "toggle", "order": 2 }
+      }
+    }
+  },
+  "steps": [
+    {
+      "id": "launch",
+      "title": "起进程",
+      "op": "proc.launch",
+      "required": true,
+      "params": { "cmd": "node", "args": ["dist/server.js"], "portRange": [43200, 43209] }
+    },
+    { "id": "health", "title": "健康检查", "op": "health.check", "required": true, "timeoutMs": 10000 },
+    {
+      "id": "smoke",
+      "title": "冒烟",
+      "op": "verify.smoke",
+      "required": false,
+      "when": { "param": "smoke", "equals": true }
+    },
+    { "id": "report", "title": "返回 URL", "op": "run.report", "required": true }
+  ],
+  "permissions": ["proc.*", "state.*"],
+  "ui": { "action": true, "panel": null, "order": 30 }
+}

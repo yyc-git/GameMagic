@@ -1,0 +1,51 @@
+{
+  "schemaVersion": 1,
+  "label": "新建项目",
+  "description": "校验输入、从资产库实例化模板、检查脚手架、落盘",
+  "enabled": true,
+  "priority": 100,
+  "assets": { "template": "template.GameScaffold" },
+  "params": {
+    "type": "object",
+    "additionalProperties": false,
+    "required": ["name", "requirement"],
+    "properties": {
+      "name": {
+        "type": "string",
+        "title": "项目名",
+        "minLength": 1,
+        "maxLength": 64,
+        "x-ui": { "control": "text", "order": 1 }
+      },
+      "requirement": {
+        "type": "string",
+        "title": "需求描述",
+        "minLength": 1,
+        "x-ui": { "control": "textarea", "order": 2 }
+      }
+    }
+  },
+  "steps": [
+    { "id": "validate-input", "title": "校验名称/描述", "op": "project.validate", "required": true },
+    {
+      "id": "instantiate-template",
+      "title": "模板实例化（替换占位符）",
+      "op": "asset.instantiate",
+      "required": true,
+      "params": {
+        "asset": "template.GameScaffold",
+        "replace": ["PROJECT_NAME", "REQUIREMENT"]
+      }
+    },
+    {
+      "id": "verify-scaffold",
+      "title": "脚手架完整性检查",
+      "op": "project.verifyScaffold",
+      "required": true,
+      "params": { "files": ["index.html", "package.json", "dist/server.js"] }
+    },
+    { "id": "commit", "title": "落盘与首个检查点", "op": "project.commit", "required": true }
+  ],
+  "permissions": ["fs.*", "state.*"],
+  "ui": { "action": true, "panel": null, "order": 10 }
+}

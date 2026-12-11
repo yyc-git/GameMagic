@@ -1,0 +1,45 @@
+{
+  "schemaVersion": 1,
+  "label": "AI 改进",
+  "description": "能力匹配、生成 patch、静态检查、预览、断言、用户侧审核与复审回归",
+  "enabled": true,
+  "priority": 100,
+  "params": {
+    "type": "object",
+    "additionalProperties": false,
+    "required": ["prompt"],
+    "properties": {
+      "prompt": {
+        "type": "string",
+        "title": "改进要求",
+        "minLength": 1,
+        "x-ui": { "control": "textarea", "order": 1 }
+      },
+      "verify": {
+        "type": "string",
+        "title": "验证方式",
+        "enum": ["static", "bdd", "e2e"],
+        "default": "bdd",
+        "x-ui": { "control": "select", "order": 2 }
+      }
+    }
+  },
+  "steps": [
+    { "id": "capability-match", "title": "能力匹配", "op": "edit.matchCapability", "required": true },
+    { "id": "generate-patch", "title": "生成 patch", "op": "edit.generatePatch", "required": true },
+    { "id": "cage-static", "title": "静态检查（笼子七道）", "op": "cage.static", "required": true },
+    { "id": "preview-start", "title": "起预览", "op": "preview.start", "required": true },
+    {
+      "id": "assert-bdd",
+      "title": "产物断言（BDD）",
+      "op": "assert.product",
+      "required": true,
+      "when": { "param": "verify", "equals": "bdd" }
+    },
+    { "id": "review-adapt", "title": "适配审（用户视角）", "op": "review.adapt", "required": true },
+    { "id": "review-code", "title": "审核（diff + 测试代码）", "op": "review.code", "required": true },
+    { "id": "review-regress", "title": "复审回归", "op": "review.regress", "required": true }
+  ],
+  "permissions": ["fs.*", "proc.*", "state.*", "work.*", "hermes.*"],
+  "ui": { "action": true, "panel": "ai", "order": 20 }
+}
