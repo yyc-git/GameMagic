@@ -11,6 +11,7 @@ Feature: 平台模组注册表只认种类
   Scenario: 只有三个平台种类
     When 内核分别按种类 "platform.project" "platform.edit" "platform.run" 请求默认模组
     Then 每个种类都应解析到一个默认模组
+    And 每种种类的默认模组 id 应为 "platform-project" "platform-edit" "platform-run"
     And 注册表中的平台种类数量应为 3
     And 注册表中不应存在模板种类
     And 返回结果不应包含任何文件系统绝对路径

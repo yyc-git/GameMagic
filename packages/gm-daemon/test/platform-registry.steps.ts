@@ -112,6 +112,19 @@ defineFeature(feature, (test) => {
         expect(defaults[kind]).toBeTruthy();
       }
     });
+    and(/^每种种类的默认模组 id 应为 (.+)$/, (text: string) => {
+      // Real repo data (loadRepo() -> loadPlatformRegistry scans
+      // platform-modules/). This locks the actual default, not just "some
+      // module resolved": priority 200 on every platform-* must beat the
+      // flow-* fallbacks at 100.
+      const expected = [...text.matchAll(/"([^"]+)"/g)].map((match) => match[1]);
+      const kinds = Object.keys(defaults);
+      expect(kinds).toEqual(["platform.project", "platform.edit", "platform.run"]);
+      expect(expected).toHaveLength(kinds.length);
+      kinds.forEach((kind, index) => {
+        expect(defaults[kind]?.id).toBe(expected[index]);
+      });
+    });
     and(/^注册表中的平台种类数量应为 3$/, () => {
       expect(load.registry.kinds()).toHaveLength(3);
     });
