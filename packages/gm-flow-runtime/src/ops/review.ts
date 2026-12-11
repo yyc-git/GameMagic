@@ -4,6 +4,7 @@ import type { OpContext, OpHandler, OpResult } from "../executor";
 import {
   applyProposalToHtmlText,
   candidateHtml,
+  evaluateAppendIntent,
   readProject,
   renderVisibleText,
   runProductAssertion
@@ -245,7 +246,6 @@ async function testAudit(
 const reviewAdapt: OpHandler = async (input): Promise<OpResult> => {
   const proposal = asRecord(input.state.proposal);
   const target = asRecord(proposal.target);
-  const params = asRecord(proposal.params);
   const targetFile = stringValue(target.file) ?? "index.html";
   const projectId = input.ctx.project.id;
 
@@ -256,19 +256,19 @@ const reviewAdapt: OpHandler = async (input): Promise<OpResult> => {
     return reviewFail(input, "E_REVIEW_INTENT_MISMATCH", "无法生成目标改动");
   }
 
-  const baselineText = renderVisibleText(baselineHtml);
   const expectedText = renderVisibleText(expectedHtml);
   const candidateText = renderVisibleText(workHtml);
 
   // A1: what the rendered page shows must be the same change the user asked for.
-  // The requested text must be newly present: it was absent from the baseline.
+  // The requested text must be inside the newly added node, not merely somewhere
+  // on the page (the page's existing text may contain the same substring).
   let intentOk = true;
   if (target.op === "append") {
-    const requested = String(params.text ?? "");
-    intentOk =
-      requested.length > 0 &&
-      candidateText.includes(requested) &&
-      !baselineText.includes(requested);
+    const intent = evaluateAppendIntent(workHtml, baselineHtml, proposal);
+    if (intent.unverifiable) {
+      return reviewFail(input, "E_REVIEW_UNVERIFIABLE", intent.message ?? "无法验证目标节点", intent.detail);
+    }
+    intentOk = intent.ok;
   } else if (target.op === "remove") {
     intentOk = !workHtml.includes('data-gm-ai="added"');
   } else {

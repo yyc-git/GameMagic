@@ -17,6 +17,10 @@ const types = {
   ".md": "text/plain; charset=utf-8"
 };
 const server = http.createServer((req, res) => {
+  // The platform UI probes this preview from the browser on a different port
+  // (cross-origin), so every response needs CORS. Same as the scaffold server.
+  res.setHeader("Access-Control-Allow-Origin", "*");
+  res.setHeader("Cache-Control", "no-store");
   const url = new URL(req.url || "/", "http://127.0.0.1");
   let rel = decodeURIComponent(url.pathname);
   if (rel === "/") rel = "/index.html";
