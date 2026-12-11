@@ -46,14 +46,17 @@ Feature: 撤销与重做往返
     When 调用 state.redo
     Then 应抛出 "nothing to redo"
 
-  Scenario: 撤销到基线触发项目撤销且仍可重做
+  Scenario: 撤销到基线不弃项目
     Given cursor 为 1，checkpoints[0] 为 scaffold
     When 调用 state.undo 回退到 cursor 0
-    Then 应写入事件 project.revoked
-    And 项目在列表中应不可见
+    Then 应写入事件 task.undo
+    And 不应写入事件 project.revoked
+    And 项目在列表中应可见
+    When 再次调用 state.undo
+    Then 应抛出 "nothing to undo"
+    And 项目应仍在项目列表中
     When 调用 state.redo
-    Then revoked 标记应随快照回滚
-    And 项目应重新可见
+    Then 项目文件应恢复到 seq 2 的快照
 
   Scenario: 重启后游标保留
     Given cursor 为 2 且存在 3 个检查点

@@ -9,10 +9,10 @@ Feature: 前端模组加载与运行
     And 宿主已获得有效的 RPC Token
 
   Scenario: 列出并加载全部平台模组
-    Given GET /api/mods 返回 4 个 manifest：flow-new-game、flow-run-game、flow-deploy、flow-ai-edit
+    Given GET /api/mods 返回 3 个 manifest：flow-new-game、flow-run-game、flow-ai-edit
     When 宿主逐个校验 protocolRange 与 permissions
-    Then 4 个模组都应被接受
-    And window.__GM_MOD_HOST__.loaded 应包含这 4 个 id
+    Then 3 个模组都应被接受
+    And window.__GM_MOD_HOST__.loaded 应包含这 3 个 id
 
   Scenario: manifest 协议不兼容时拒绝加载
     Given 某个 manifest 的 protocolRange 为 "^9.0.0"
@@ -22,9 +22,9 @@ Feature: 前端模组加载与运行
     And 宿主应给出不兼容原因
 
   Scenario: 缺少 dist 产物时给出错误状态
-    Given flow-deploy 的 dist/static/js/main.js 不存在
+    Given flow-run-game 的 dist/static/js/main.js 不存在
     When 宿主尝试加载全部模组
-    Then flow-deploy 状态应为 error
+    Then flow-run-game 状态应为 error
     And 错误信息应包含缺失的产物路径
     And flow-new-game 仍应加载成功
 

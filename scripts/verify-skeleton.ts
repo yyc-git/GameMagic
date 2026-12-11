@@ -26,16 +26,15 @@ const required = [
   "platform-modules/flow-run-game/module.json",
   "platform-modules/flow-run-game/src/index.ts",
   "platform-modules/flow-run-game/webpack.config.ts",
-  "platform-modules/flow-deploy/module.json",
-  "platform-modules/flow-deploy/src/index.ts",
-  "platform-modules/flow-deploy/webpack.config.ts",
   "platform-modules/flow-ai-edit/module.json",
   "platform-modules/flow-ai-edit/src/index.ts",
   "platform-modules/flow-ai-edit/webpack.config.ts",
-  "templates/game-scaffold/package.json",
-  "templates/game-scaffold/index.html",
-  "templates/game-scaffold/src/server.ts",
-  "templates/game-scaffold/README.md",
+  "asset-lib/template/game-scaffold/asset.json",
+  "asset-lib/template/game-scaffold/files/package.json",
+  "asset-lib/template/game-scaffold/files/index.html",
+  "asset-lib/template/game-scaffold/files/src/server.ts",
+  "asset-lib/template/game-scaffold/files/README.md",
+  "asset-lib/template/game-scaffold/files/game-modules/game-ui-home/module.json",
   "scripts/spec-sanity-check.ts"
 ];
 
@@ -46,6 +45,23 @@ if (missing.length) {
   for (const item of missing) {
     console.error(" - " + item);
   }
+  process.exit(1);
+}
+
+const assetManifestPath = path.join(root, "asset-lib/template/game-scaffold/asset.json");
+let assetManifest: { id?: unknown };
+try {
+  assetManifest = JSON.parse(fs.readFileSync(assetManifestPath, "utf8")) as { id?: unknown };
+} catch {
+  console.error("FAIL skeleton: cannot parse asset-lib/template/game-scaffold/asset.json");
+  process.exit(1);
+}
+if (assetManifest.id !== "template.GameScaffold") {
+  console.error(
+    `FAIL skeleton: asset-lib/template/game-scaffold/asset.json id is ${JSON.stringify(
+      assetManifest.id
+    )}, expected "template.GameScaffold"`
+  );
   process.exit(1);
 }
 

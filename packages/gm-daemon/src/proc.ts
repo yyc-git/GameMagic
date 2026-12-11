@@ -95,7 +95,7 @@ function assertNodeArgs(args: string[], cwdBase: string): void {
   // Trusted tools are resolved by name to extensionless npm bin scripts
   // (e.g. `@cloudbase/cli/bin/tcb`), so the extension rule must not apply to
   // them — the allow-list itself is the authorization. Checking the extension
-  // first denied `node <...>/bin/tcb` and broke every deploy (2026-12-09).
+  // first denied `node <...>/bin/tcb` and broke the trusted CLI (2026-12-09).
   const trusted = isTrustedNodeScript(resolved);
   if (!trusted && !/\.(?:c|m)?js$/i.test(script)) {
     fail("E_SPAWN_DENIED", `node 只允许执行 .js/.mjs/.cjs 脚本: ${script}`);
