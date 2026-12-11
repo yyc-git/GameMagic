@@ -12,19 +12,22 @@
 
 | skill | 用途 | 触发 |
 |---|---|---|
-| **`gm-feat`** | **给 GameMagic 平台加功能**（新增能力模组 / 改能力清单 / 改模板；对象是**平台代码**） | 我在平台仓做开发时 |
-| `gts-dev-feat` | 给 **GTS-Play 游戏**加功能（对象是游戏仓代码） | 我在 GTS-Play 做开发时 |
+| **`gts-dev-feat`** | **feat 的单一入口**。项目差异走分支：GTS-Play / **GameMagic**（平台代码） | 兄弟说 `feat:` 或 `/gts-dev-feat <项目>:` |
+| `gts-dev-fix` | fix 流程（同样按项目分支） | `fix:` |
 | `flaky-test-root-cause` | 随机红系统性排查 | 测试时绿时红 / 已做 stash 证伪想收工 |
 
-> 🔴 **三个概念别混**：
-> | 概念 | 谁执行 | 对象 |
-> |---|---|---|
-> | `gm-feat`（skill） | **我（开发者）** | **GameMagic 平台代码** |
-> | `gts-dev-feat`（skill） | 我（开发者） | **GTS-Play 游戏代码** |
-> | **「用户加入功能」10 步流程** | **平台自动执行** | **用户开发的游戏** |
+> 🔴 **不要为项目差异新建第二个 skill** —— 流程主体相同，只是细节不同。
+> GameMagic 分支细节（仓路径 / BDD 落点 / 门禁 / 类型检查 / 部署 / 四件套约束）：
+> `skills/gts/gts-dev-feat/references/project-branches.md`
 >
-> 第三个是**产品规格**，写在 `solution.md §13.3`，**不是 skill**。
-> 本轮曾把它写进 gm-feat（v1），造成“用户视角 / 开发视角”混淆，已修正到 v2.0.0。
+> **三个概念别混**：
+> | 概念 | 谁执行 | 对象 | 在哪 |
+> |---|---|---|---|
+> | `gts-dev-feat`（GameMagic 分支） | **我（开发者）** | **GameMagic 平台代码** | skill + references |
+> | `gts-dev-feat`（GTS-Play 分支） | 我（开发者） | **GTS-Play 游戏代码** | 同 skill |
+> | **「用户加入功能」10 步流程** | **平台自动执行** | **用户开发的游戏** | **产品规格 `solution.md §13.3`**，不是 skill |
+>
+> 第三项是产品行为。曾把它写成独立 skill（`gm-feat`），造成用户/开发视角混淆，已删除并入 `gts-dev-feat`。
 
 ## 前置门禁（机械执行，不靠记性）
 
