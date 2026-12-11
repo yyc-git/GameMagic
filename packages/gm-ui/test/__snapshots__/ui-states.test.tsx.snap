@@ -311,14 +311,6 @@ exports[`UI 状态与快照 有项目列表 1`] = `
       >
         运行
       </button>
-      <button
-        class="secondary"
-        data-testid="deploy-disabled-alpha"
-        disabled=""
-        title="部署将在后续版本提供（当前版本暂不开放）"
-      >
-        部署（暂未开放）
-      </button>
     </div>
   </div>
   <div
@@ -340,14 +332,6 @@ exports[`UI 状态与快照 有项目列表 1`] = `
         class="secondary"
       >
         运行
-      </button>
-      <button
-        class="secondary"
-        data-testid="deploy-disabled-beta"
-        disabled=""
-        title="部署将在后续版本提供（当前版本暂不开放）"
-      >
-        部署（暂未开放）
       </button>
     </div>
   </div>

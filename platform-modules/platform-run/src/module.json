@@ -3,7 +3,7 @@
   "label": "运行游戏",
   "description": "启动进程、健康检查、返回 URL；可选冒烟",
   "enabled": true,
-  "priority": 100,
+  "priority": 200,
   "params": {
     "type": "object",
     "additionalProperties": false,

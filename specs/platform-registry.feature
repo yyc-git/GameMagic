@@ -29,7 +29,7 @@ Feature: 平台模组注册表只认种类
     And "platform-modules/platform-edit/src/module.json" 应存在
     And "platform-modules/platform-run/module.json" 应存在
     And "platform-modules/platform-run/src/module.json" 应存在
-    And "platform-modules/platform-project/src" 中应只有 json 文件
+    And "platform-modules/platform-project/src" 中应包含 module.json 与 index.ts
 
   Scenario: 同种类多实现时按 priority 选择
     Given 存在两个 enabled 的 "platform.run" 模组，priority 分别为 100 和 10

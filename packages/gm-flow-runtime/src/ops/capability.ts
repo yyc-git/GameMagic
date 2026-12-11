@@ -47,29 +47,6 @@ export interface ActionProposal {
   preview: string;
 }
 
-export const DEFAULT_CAPABILITY_RULES: CapabilityRules = {
-  capabilities: [
-    {
-      id: "add-index-text",
-      name: "在页面增加一段描述文字",
-      keywords: ["增加", "添加", "加入", "写上", "加一段", "加一句", "描述", "文字", "一段话"],
-      params: {
-        text: { type: "string", required: true, maxLength: 200 }
-      },
-      target: { file: "index.html", selector: "main", op: "append" },
-      patchTemplate: '<div class="gm-desc" data-gm-ai="added">{text}</div>'
-    },
-    {
-      id: "remove-index-text",
-      name: "删除页面中增加的描述文字",
-      keywords: ["删除", "删掉", "移除", "去掉", "删"],
-      params: {},
-      target: { file: "index.html", selector: '[data-gm-ai="added"]', op: "remove" }
-    }
-  ],
-  unmatchedHint: "当前只支持：①在页面增加一段描述文字 ②删除已增加的文字"
-};
-
 const QUOTE_PATTERNS = [/"([^"\r\n]+)"/, /“([^”\r\n]+)”/, /『([^』\r\n]+)』/];
 
 const FILLER_PREFIXES = ["一段描述文字", "一段文字", "一段话", "一段", "一句", "页面", "里", "中", "的"];

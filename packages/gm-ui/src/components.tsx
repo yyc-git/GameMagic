@@ -146,7 +146,6 @@ export interface ProjectListProps {
   busy?: boolean;
   onSelect(id: string): void;
   onRun(id: string): void;
-  onDeploy(id: string): void;
 }
 
 export function ProjectListPanel(props: ProjectListProps): JSX.Element {
@@ -174,14 +173,6 @@ export function ProjectListPanel(props: ProjectListProps): JSX.Element {
               }}
             >
               运行
-            </button>
-            <button
-              className="secondary"
-              disabled
-              title="部署将在后续版本提供（当前版本暂不开放）"
-              data-testid={`deploy-disabled-${project.id}`}
-            >
-              部署（暂未开放）
             </button>
           </div>
         </div>

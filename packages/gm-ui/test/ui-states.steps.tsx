@@ -194,7 +194,6 @@ defineFeature(feature, (test) => {
           loading={false}
           onSelect={() => undefined}
           onRun={() => undefined}
-          onDeploy={() => undefined}
         />
       );
     });
@@ -219,7 +218,6 @@ defineFeature(feature, (test) => {
           loading={false}
           onSelect={() => undefined}
           onRun={() => undefined}
-          onDeploy={() => undefined}
         />
       );
     });

@@ -80,13 +80,6 @@ test("run.started 显示为游戏已启动", () => {
   expect(item.tone).toBe("ok");
 });
 
-test("deploy.started / deploy.done 映射正确", () => {
-  expect(humanizeStage({ type: "deploy.started" }).label).toBe("正在部署…");
-  expect(humanizeStage({ type: "deploy.started" }).tone).toBe("run");
-  expect(humanizeStage({ type: "deploy.done" }).label).toBe("部署完成");
-  expect(humanizeStage({ type: "deploy.done" }).tone).toBe("ok");
-});
-
 test("task.undo / task.redo 显示为已撤销 / 已重做", () => {
   expect(humanizeStage({ type: "task.undo" }).label).toBe("已撤销");
   expect(humanizeStage({ type: "task.redo" }).label).toBe("已重做");

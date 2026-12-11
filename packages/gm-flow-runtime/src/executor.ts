@@ -115,7 +115,9 @@ export async function executeSteps(
       continue;
     }
 
-    const handler: OpHandler | undefined = OPS[step.op];
+    const handler: OpHandler | undefined = Object.prototype.hasOwnProperty.call(OPS, step.op)
+      ? OPS[step.op]
+      : undefined;
     if (!handler) {
       const error: RunError = {
         code: "E_UNKNOWN_OP",

@@ -4,12 +4,24 @@ import type { OpContext, OpHandler, OpResult } from "../executor";
 import {
   applyProposalToHtml,
   buildProposal,
-  DEFAULT_CAPABILITY_RULES,
   matchCapability,
   type ActionProposal,
-  type CapabilityMatch
+  type CapabilityMatch,
+  type CapabilityRules
 } from "./capability";
 import { asRecord, opFail, stringValue } from "./util";
+
+/**
+ * Capability rules are module data, not runtime knowledge. A definition injects
+ * them through the step params (see platform-edit/src/module.json).
+ */
+function rulesOf(input: OpContext): CapabilityRules {
+  const rules = asRecord(input.params.rules) as unknown as CapabilityRules;
+  if (!rules || !Array.isArray(rules.capabilities)) {
+    opFail("E_INVALID_MODULE", "能力匹配步骤缺少 rules 定义");
+  }
+  return rules;
+}
 
 function promptOf(input: OpContext): string {
   return (
@@ -32,17 +44,18 @@ const match: OpHandler = (input): OpResult => {
   if (!prompt.trim()) {
     opFail("E_BAD_PARAMS", "缺少改进要求", { path: "prompt" });
   }
-  const matched = matchCapability(prompt, DEFAULT_CAPABILITY_RULES);
+  const rules = rulesOf(input);
+  const matched = matchCapability(prompt, rules);
   if (!matched.ok) {
     const failure = matched as unknown as { code: string; hint: string };
     opFail(failure.code, failure.hint);
   }
   const proposal = buildProposal(
     (matched as unknown as { match: CapabilityMatch }).match,
-    DEFAULT_CAPABILITY_RULES
+    rules
   );
   if (!proposal) {
-    opFail("E_CAPABILITY_UNMATCHED", DEFAULT_CAPABILITY_RULES.unmatchedHint);
+    opFail("E_CAPABILITY_UNMATCHED", rules.unmatchedHint);
   }
   input.state.proposal = proposal;
   return { detail: { capabilityId: proposal.capabilityId, target: proposal.target } };

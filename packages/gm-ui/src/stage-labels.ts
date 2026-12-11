@@ -85,9 +85,6 @@ const EVENT_LABELS: Record<string, Copy> = {
   "project.revoked": { label: "项目已移除", tone: "ok" },
   "run.started": { label: "游戏已启动", tone: "ok" },
   "run.stopped": { label: "游戏已停止", tone: "ok" },
-  "deploy.started": { label: "正在部署…", tone: "run" },
-  "deploy.done": { label: "部署完成", tone: "ok" },
-  "deploy.failed": { label: "部署失败，请稍后重试", tone: "fail" },
   "ai.run.started": { label: "AI 正在按模板修改页面…", tone: "run" },
   "ai.run.finished": { label: "AI 处理完成", tone: "ok" },
   "ai.run.failed": { label: "未能完成", tone: "fail" },
@@ -99,7 +96,6 @@ const EVENT_LABELS: Record<string, Copy> = {
   "cage.blocked": { label: "改动范围不合规，已被拦下", tone: "fail" },
   "error.create": { label: "创建未完成，请重试", tone: "fail" },
   "error.run": { label: "启动未完成，请重试", tone: "fail" },
-  "error.deploy": { label: "部署未完成，请重试", tone: "fail" },
   "error.rpc": { label: "操作未完成，请重试", tone: "fail" }
 };
 

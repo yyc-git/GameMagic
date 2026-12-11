@@ -1,0 +1,13 @@
+{
+  "name": "gm-platform-run",
+  "version": "0.3.0",
+  "private": true,
+  "main": "src/index.ts",
+  "scripts": {
+    "build": "tsx ../../scripts/build-mod.ts ."
+  },
+  "dependencies": {
+    "gm-protocol": "0.2.0",
+    "gm-flow-runtime": "0.1.0"
+  }
+}

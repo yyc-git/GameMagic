@@ -11,7 +11,7 @@ import {
 import { stopPreview } from "./preview";
 import { asRecord, opFail, stringValue } from "./util";
 
-const PLACEHOLDER = /\{\{[A-Z_]+\}\}/;
+const PLACEHOLDER = /\{\{[A-Za-z0-9_]+\}\}/;
 const TEST_PATH = /(^|\/)(test|tests|spec|specs)\/|\.(feature|steps\.ts|test\.ts|spec\.ts)$/i;
 const WEAKENED = [
   /expect\s*\(\s*true\s*\)/,
@@ -24,6 +24,31 @@ const WEAKENED = [
 
 function isTestPath(path: string): boolean {
   return TEST_PATH.test(path);
+}
+
+/**
+ * A4 target markers: the changed tests must mention the concrete thing the
+ * user asked for, not merely "some test changed". Data-driven from the
+ * proposal so the runtime holds no capability-specific words of its own.
+ */
+function targetMarkers(proposal: Record<string, unknown>): string[] {
+  const target = asRecord(proposal.target);
+  const params = asRecord(proposal.params);
+  const markers = new Set<string>();
+  if (target.op === "append") {
+    const text = stringValue(params.text);
+    if (text) {
+      markers.add(text);
+    }
+  }
+  const selector = stringValue(target.selector);
+  if (target.op !== "append" && selector) {
+    markers.add(selector);
+    if (selector.startsWith("[") && selector.endsWith("]")) {
+      markers.add(selector.slice(1, -1));
+    }
+  }
+  return [...markers];
 }
 
 async function reviewFail(
@@ -101,6 +126,8 @@ async function testAudit(
         }
       };
     }
+    const markers = targetMarkers(asRecord(input.state.proposal));
+    const changedContents: string[] = [];
     for (const file of testChanged) {
       if (file.status === "deleted") {
         return {
@@ -130,6 +157,21 @@ async function testAudit(
           }
         };
       }
+      changedContents.push(read.content);
+    }
+    if (
+      testChanged.length > 0 &&
+      markers.length > 0 &&
+      !markers.some((marker) => changedContents.some((content) => content.includes(marker)))
+    ) {
+      return {
+        ...paths,
+        failure: {
+          code: "E_REVIEW_TEST_MISSING",
+          message: "测试没有验证你真正想要的",
+          detail: { expectedMarkers: markers }
+        }
+      };
     }
   }
 
@@ -155,14 +197,19 @@ const reviewAdapt: OpHandler = async (input): Promise<OpResult> => {
     return reviewFail(input, "E_REVIEW_INTENT_MISMATCH", "无法生成目标改动");
   }
 
+  const baselineText = renderVisibleText(baselineHtml);
   const expectedText = renderVisibleText(expectedHtml);
   const candidateText = renderVisibleText(workHtml);
 
   // A1: what the rendered page shows must be the same change the user asked for.
+  // The requested text must be newly present: it was absent from the baseline.
   let intentOk = true;
   if (target.op === "append") {
     const requested = String(params.text ?? "");
-    intentOk = requested.length > 0 && candidateText.includes(requested);
+    intentOk =
+      requested.length > 0 &&
+      candidateText.includes(requested) &&
+      !baselineText.includes(requested);
   } else if (target.op === "remove") {
     intentOk = !workHtml.includes('data-gm-ai="added"');
   } else {

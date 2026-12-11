@@ -2,8 +2,14 @@
   "name": "platform-run",
   "id": "platform-run",
   "kind": "platform.run",
+  "layer": "platform",
   "version": "0.3.0",
-  "entry": "dist/static/js/main.js",
+  "protocol": "gm-protocol",
   "protocolRange": "^0.2.0",
-  "layer": "platform"
+  "format": "esm",
+  "entry": "./dist/static/js/main.js",
+  "exports": ["activate", "deactivate", "run"],
+  "permissions": ["proc.*", "state.*"],
+  "params": { "label": "运行游戏" },
+  "ui": { "action": true, "panel": null }
 }

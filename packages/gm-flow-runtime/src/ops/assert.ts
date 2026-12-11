@@ -62,12 +62,19 @@ export async function runProductAssertion(input: OpContext): Promise<OpResult> {
   const proposal = asRecord(input.state.proposal);
   const target = asRecord(proposal.target);
   const params = asRecord(proposal.params);
+  const targetFile = stringValue(target.file) ?? "index.html";
+  const baselineText = renderVisibleText(
+    await readProject(input.ctx, input.ctx.project.id, targetFile)
+  );
 
   let matched = true;
   let expected = "";
   if (target.op === "append") {
     expected = String(params.text ?? "");
-    matched = expected.length > 0 && text.includes(expected);
+    matched =
+      expected.length > 0 &&
+      text.includes(expected) &&
+      !baselineText.includes(expected);
   } else if (target.op === "remove") {
     matched = !html.includes('data-gm-ai="added"');
   } else {

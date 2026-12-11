@@ -554,7 +554,6 @@ export function App(): JSX.Element {
           busy={busy}
           onSelect={(id) => void selectProject(id)}
           onRun={(id) => void runProject(id)}
-          onDeploy={() => undefined}
         />
         <ModList mods={summaryFromStatuses(modStatuses)} />
       </section>

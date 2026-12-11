@@ -1,7 +1,7 @@
 import type { ModContext, PathRef, TaskCheckpoint } from "gm-protocol";
 import { RPC } from "gm-protocol";
 
-const STEPS = ["create-dir", "copy-template", "snapshot-init", "replace-requirement", "init-meta", "snapshot"];
+const STEPS = ["create-dir", "copy-template", "replace-requirement", "snapshot-init", "init-meta", "snapshot"];
 
 function escapeHtml(value: string): string {
   return String(value)
@@ -94,14 +94,14 @@ export async function run(ctx: ModContext): Promise<NewGameResult> {
   });
   await ctx.append("step.done", { step: "copy-template" });
 
+  await replaceRequirement(ctx, projectId, requirement, projectName);
+  await ctx.append("step.done", { step: "replace-requirement" });
+
   const init = await ctx.rpc.call<{ seq: number; label: string; step: number }>(RPC.state.snapshot, {
     projectId,
     label: "init"
   });
   await ctx.append("step.done", { step: "snapshot-init", checkpoint: init.seq });
-
-  await replaceRequirement(ctx, projectId, requirement, projectName);
-  await ctx.append("step.done", { step: "replace-requirement" });
 
   for (const dir of ["events", "checkpoints", "notes"]) {
     await ctx.rpc.call(RPC.fs.mkdir, { ref: ref(projectId, `.gamemagic/${dir}`), recursive: true });

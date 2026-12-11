@@ -178,10 +178,10 @@ defineFeature(feature, (test) => {
     and(/^"([^"]+)" 应存在$/, (relative: string) => {
       expect(fs.existsSync(path.join(repoRoot, relative))).toBe(true);
     });
-    and(/^"([^"]+)" 中应只有 json 文件$/, (relative: string) => {
-      const entries = fs.readdirSync(path.join(repoRoot, relative), { withFileTypes: true });
-      expect(entries.length).toBeGreaterThan(0);
-      expect(entries.every((entry) => entry.isFile() && entry.name.endsWith(".json"))).toBe(true);
+    and(/^"([^"]+)" 中应包含 module\.json 与 index\.ts$/, (relative: string) => {
+      const names = fs.readdirSync(path.join(repoRoot, relative));
+      expect(names).toContain("module.json");
+      expect(names).toContain("index.ts");
     });
   });
 

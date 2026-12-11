@@ -65,8 +65,15 @@ function escapeMarkdown(value: string): string {
   return String(value).replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
 }
 
+/** Node `path.extname` semantics without pulling a node builtin into the browser bundle. */
+function extname(file: string): string {
+  const base = file.replace(/\\/g, "/").split("/").pop() ?? "";
+  const dot = base.lastIndexOf(".");
+  return dot <= 0 ? "" : base.slice(dot);
+}
+
 function escapeForFile(file: string, value: string): string {
-  const ext = file.toLowerCase().slice(file.lastIndexOf("."));
+  const ext = extname(file).toLowerCase();
   if (ext === ".html" || ext === ".htm") {
     return escapeHtml(value);
   }
