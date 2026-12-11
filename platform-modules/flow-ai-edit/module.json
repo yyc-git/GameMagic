@@ -1,6 +1,6 @@
 {
   "id": "flow-ai-edit",
-  "kind": "platform-flow",
+  "kind": "platform.edit",
   "layer": "platform",
   "version": "0.2.0",
   "protocol": "gm-protocol",

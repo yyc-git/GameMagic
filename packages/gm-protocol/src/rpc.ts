@@ -55,7 +55,8 @@ export const RPC = {
   sys: {
     health: "sys.health",
     describe: "sys.describe",
-    agentProvision: "sys.agent.provision"
+    agentProvision: "sys.agent.provision",
+    platformModules: "sys.platformModules"
   }
 } as const;
 
@@ -98,17 +99,19 @@ export const RPC_METHODS: readonly string[] = [
   RPC.auth.tcb.ensure,
   RPC.sys.health,
   RPC.sys.describe,
-  RPC.sys.agentProvision
+  RPC.sys.agentProvision,
+  RPC.sys.platformModules
 ];
 
 export type RpcMethod = (typeof RPC_METHODS)[number];
 
-export type PathRoot = "project" | "template" | "work" | "projects";
+export type PathRoot = "project" | "template" | "asset" | "work" | "projects";
 
 export interface PathRef {
   root: PathRoot;
   projectId?: string;
   runId?: string;
+  assetId?: string;
   path: string;
 }
 

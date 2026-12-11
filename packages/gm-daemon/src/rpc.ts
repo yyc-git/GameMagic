@@ -25,6 +25,7 @@ import { hermesMessages, hermesRun, hermesSessions, hermesStatus } from "./herme
 import { resolveTcbEntry, tcbEnsure, tcbStatus } from "./tcb";
 import { detectAgent, provisionDescriptor } from "../../gm-agent/src/index";
 import { cageAndApply } from "./cage";
+import { loadPlatformRegistry, platformModulesView } from "./platform-registry";
 
 const MAX_BODY_BYTES = 1024 * 1024;
 
@@ -218,12 +219,12 @@ function requireObject(value: unknown, name: string): Record<string, unknown> {
   return value as Record<string, unknown>;
 }
 
-const PATH_ROOTS = new Set(["project", "template", "work", "projects"]);
+const PATH_ROOTS = new Set(["project", "template", "asset", "work", "projects"]);
 
 function requireRef(value: unknown, name: string): PathRef {
   const ref = requireObject(value, name);
   if (typeof ref.root !== "string" || !PATH_ROOTS.has(ref.root)) {
-    fail("E_BAD_REQUEST", `参数 ${name}.root 必须是 project/template/work/projects`);
+    fail("E_BAD_REQUEST", `参数 ${name}.root 必须是 project/template/asset/work/projects`);
   }
   if (typeof ref.path !== "string") {
     fail("E_BAD_REQUEST", `参数 ${name}.path 必须是字符串`);
@@ -394,6 +395,10 @@ function stateEventsList(params: any): unknown {
 }
 
 // sys.*
+
+function sysPlatformModules(): unknown {
+  return platformModulesView(loadPlatformRegistry());
+}
 
 function sysHealth(): Health {
   // Keep health fast: availability only. Login state is queried on demand via
@@ -578,6 +583,8 @@ export async function dispatch(
       return sysHealth();
     case RPC.sys.agentProvision:
       return provisionDescriptor();
+    case RPC.sys.platformModules:
+      return sysPlatformModules();
     case RPC.sys.describe:
       return { protocolVersion: GM_PROTOCOL_VERSION, methods: [...RPC_METHODS] };
     default:

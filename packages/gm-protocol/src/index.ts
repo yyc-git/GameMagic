@@ -8,3 +8,4 @@ export * from "./manifest";
 export * from "./mod";
 export * from "./agent";
 export * from "./patch";
+export * from "./platform";

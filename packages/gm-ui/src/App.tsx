@@ -4,6 +4,8 @@ import type {
   GmEvent,
   HealthResponse,
   ModContext,
+  PlatformModuleKind,
+  PlatformModulesView,
   ProjectSummary,
   StageSegment,
   TaskState
@@ -22,7 +24,7 @@ import {
   type CapabilityProposal,
   type ModSummary
 } from "./components";
-import { ModHost, type ModStatus, type RawManifest } from "./mod-host";
+import { defaultModuleId, ModHost, type ModStatus, type RawManifest } from "./mod-host";
 import { humanizeError } from "./stage-labels";
 import {
   getProtocolVersion,
@@ -132,6 +134,12 @@ export function App(): JSX.Element {
         }
       }
     };
+  }
+
+  function moduleId(kind: PlatformModuleKind): Promise<string> {
+    return defaultModuleId(kind, () =>
+      rpc<PlatformModulesView>(RPC.sys.platformModules)
+    );
   }
 
   async function refreshProjects(): Promise<ProjectSummary[]> {
@@ -271,7 +279,7 @@ export function App(): JSX.Element {
       const requirement = projectDescription.trim();
       const id = slugify(name) || `project-${Date.now()}`;
       const ctx = makeContext({ id, name, requirement });
-      await hostRef.current?.invoke("flow-new-game", "run", ctx);
+      await hostRef.current?.invoke(await moduleId("platform.project"), "run", ctx);
       setProjectName("");
       setProjectDescription("");
       await refreshProjects();
@@ -295,41 +303,13 @@ export function App(): JSX.Element {
     try {
       const project = projectById(id) ?? { id, name: id, createdAt: new Date().toISOString() };
       const result = await hostRef.current?.invoke<{ url: string }>(
-        "flow-run-game",
+        await moduleId("platform.run"),
         "run",
         makeContext(project)
       );
       if (result?.url) {
         setRunUrl(bust ? `${result.url}${result.url.includes("?") ? "&" : "?"}v=${Date.now()}` : result.url);
         setNotice(`运行中: ${result.url}`);
-      }
-    } catch (err) {
-      setError(readableError(err instanceof Error ? err.message : String(err)));
-    } finally {
-      setBusy(false);
-    }
-  }
-
-  async function deployProject(id: string): Promise<void> {
-    setBusy(true);
-    setError("");
-    setHint("");
-    try {
-      const project = projectById(id) ?? { id, name: id, createdAt: new Date().toISOString() };
-      const result = await hostRef.current?.invoke<{
-        ok: boolean;
-        url: string;
-        error?: string;
-        hint?: string;
-      }>("flow-deploy", "run", makeContext(project));
-      if (result?.ok) {
-        setNotice(`部署成功: ${result.url}`);
-        if (result.url.startsWith("http")) {
-          setRunUrl(result.url);
-        }
-      } else {
-        setError(readableError(result?.error ?? "部署失败"));
-        setHint(result?.hint ?? "");
       }
     } catch (err) {
       setError(readableError(err instanceof Error ? err.message : String(err)));
@@ -405,7 +385,7 @@ export function App(): JSX.Element {
         error?: string;
         hint?: string;
         classification?: string;
-      }>("flow-ai-edit", "run", makeContext(project), effectivePrompt);
+      }>(await moduleId("platform.edit"), "run", makeContext(project), effectivePrompt);
       if (result?.ok && result.proposal) {
         setProposal(result.proposal);
         setAiStatus("proposed");
@@ -445,7 +425,7 @@ export function App(): JSX.Element {
         hint?: string;
         classification?: string;
         diff?: { files: DiffFile[] };
-      }>("flow-ai-edit", "applyProposal", makeContext(project), proposal);
+      }>(await moduleId("platform.edit"), "applyProposal", makeContext(project), proposal);
       setAiRunId(result?.runId ?? "");
       setDiffFiles(result?.diff?.files ?? []);
       if (result?.ok) {
@@ -481,7 +461,7 @@ export function App(): JSX.Element {
     try {
       const project = projectById(selectedId) ?? { id: selectedId, name: selectedId, createdAt: "" };
       const applied = await hostRef.current?.invoke<{ ok: boolean; blockedAt?: number }>(
-        "flow-ai-edit",
+        await moduleId("platform.edit"),
         "apply",
         makeContext(project),
         aiRunId
@@ -530,7 +510,7 @@ export function App(): JSX.Element {
     setBusy(true);
     try {
       const project = projectById(selectedId) ?? { id: selectedId, name: selectedId, createdAt: "" };
-      await hostRef.current?.invoke("flow-ai-edit", "discard", makeContext(project), aiRunId);
+      await hostRef.current?.invoke(await moduleId("platform.edit"), "discard", makeContext(project), aiRunId);
       setAiStatus("idle");
       setDiffFiles([]);
       setStages([]);
@@ -574,7 +554,7 @@ export function App(): JSX.Element {
           busy={busy}
           onSelect={(id) => void selectProject(id)}
           onRun={(id) => void runProject(id)}
-          onDeploy={(id) => void deployProject(id)}
+          onDeploy={() => undefined}
         />
         <ModList mods={summaryFromStatuses(modStatuses)} />
       </section>

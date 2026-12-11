@@ -2,7 +2,7 @@ import { build } from "esbuild";
 import * as path from "node:path";
 
 const repo = process.cwd();
-const scaffold = path.join(repo, "templates", "game-scaffold");
+const scaffold = path.join(repo, "asset-lib", "template", "game-scaffold", "files");
 
 async function main(): Promise<void> {
   await build({

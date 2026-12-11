@@ -2,6 +2,7 @@ import * as fs from "node:fs";
 import * as path from "node:path";
 import type { PathRef } from "gm-protocol";
 import { projectsRoot, templateDir, workRoot } from "./config";
+import { resolveAssetBase } from "./platform-registry";
 
 import { fail } from "./errors";
 
@@ -107,6 +108,20 @@ export function resolveRef(ref: PathRef, opts: { write?: boolean } = {}): string
       fail("E_FORBIDDEN", "template 根只读");
     }
     return assertWithin(templateDir(), rel);
+  }
+  if (ref.root === "asset") {
+    if (opts.write) {
+      fail("E_FORBIDDEN", "asset 根只读");
+    }
+    const assetId = typeof ref.assetId === "string" ? ref.assetId : "";
+    if (!assetId) {
+      fail("E_BAD_REQUEST", "缺少 assetId");
+    }
+    const base = resolveAssetBase(assetId);
+    if (!base) {
+      fail("E_NOT_FOUND", `资产不存在: ${assetId}`);
+    }
+    return assertWithin(base, rel);
   }
   if (ref.root === "work") {
     const base = workRoot(ref.projectId ?? "");

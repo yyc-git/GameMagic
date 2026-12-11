@@ -1,0 +1,10 @@
+{
+  "schemaVersion": 1,
+  "id": "template.GameScaffold",
+  "kind": "template",
+  "version": "0.3.0",
+  "label": "GameMagic 游戏脚手架",
+  "entry": "files",
+  "placeholders": ["PROJECT_NAME", "REQUIREMENT"],
+  "checks": ["index.html", "package.json", "dist/server.js"]
+}

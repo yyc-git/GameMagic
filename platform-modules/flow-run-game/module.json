@@ -1,6 +1,6 @@
 {
   "id": "flow-run-game",
-  "kind": "platform-flow",
+  "kind": "platform.run",
   "layer": "platform",
   "version": "0.2.0",
   "protocol": "gm-protocol",

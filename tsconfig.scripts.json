@@ -15,6 +15,6 @@
     "platform-modules/*/webpack.config.ts",
     "game-modules/*/src/**/*.ts",
     "game-modules/*/webpack.config.ts",
-    "templates/game-scaffold/src/**/*.ts"
+    "asset-lib/template/game-scaffold/files/src/**/*.ts"
   ]
 }

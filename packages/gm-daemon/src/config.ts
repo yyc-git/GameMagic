@@ -18,7 +18,9 @@ export function repoRoot(): string {
 }
 
 export function templateDir(): string {
-  return path.join(repoRoot(), "templates", "game-scaffold");
+  // Transitional: the template now lives in the asset library. `root:"template"`
+  // stays as an alias until callers move to `root:"asset"`.
+  return path.join(repoRoot(), "asset-lib", "template", "game-scaffold", "files");
 }
 
 export function moduleRoots(): string[] {

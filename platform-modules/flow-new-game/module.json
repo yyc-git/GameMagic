@@ -1,6 +1,6 @@
 {
   "id": "flow-new-game",
-  "kind": "platform-flow",
+  "kind": "platform.project",
   "layer": "platform",
   "version": "0.2.0",
   "protocol": "gm-protocol",

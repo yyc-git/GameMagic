@@ -1,4 +1,10 @@
-import type { GmRpcClient, ModContext, ModuleManifest } from "gm-protocol";
+import type {
+  GmRpcClient,
+  ModContext,
+  ModuleManifest,
+  PlatformModuleKind,
+  PlatformModulesView
+} from "gm-protocol";
 import { makeRpcClient, validateManifest } from "gm-protocol";
 
 function methodAllowed(permissions: string[], method: string): boolean {
@@ -213,4 +219,21 @@ export class ModHost {
 
 export function installHostGlobals(host: ModHost, target: Record<string, unknown>): void {
   target.__GM_MOD_HOST__ = host.globals();
+}
+
+/**
+ * Resolve the default module for a kind from `sys.platformModules`. The UI
+ * never names a concrete module id; the daemon decides by kind and priority.
+ */
+export async function defaultModuleId(
+  kind: PlatformModuleKind,
+  loadView: () => Promise<PlatformModulesView>
+): Promise<string> {
+  const view = await loadView();
+  const candidates = view.kinds[kind] ?? [];
+  const chosen = candidates.find((item) => item.status === "available");
+  if (!chosen) {
+    throw new Error(`E_MODULE_KIND_UNAVAILABLE: ${kind}`);
+  }
+  return chosen.id;
 }
