@@ -5,7 +5,9 @@ import {
   applyProposalToHtml,
   buildProposal,
   matchCapability,
+  proposalErrorMessage,
   type ActionProposal,
+  type CapabilityErrorCode,
   type CapabilityMatch,
   type CapabilityRules
 } from "./capability";
@@ -13,7 +15,7 @@ import { asRecord, opFail, stringValue } from "./util";
 
 /**
  * Capability rules are module data, not runtime knowledge. A definition injects
- * them through the step params (see platform-edit/src/module.json).
+ * them through the step params (the edit kind contract's `src/module.json`).
  */
 function rulesOf(input: OpContext): CapabilityRules {
   const rules = asRecord(input.params.rules) as unknown as CapabilityRules;
@@ -47,15 +49,23 @@ const match: OpHandler = (input): OpResult => {
   const rules = rulesOf(input);
   const matched = matchCapability(prompt, rules);
   if (!matched.ok) {
-    const failure = matched as unknown as { code: string; hint: string };
-    opFail(failure.code, failure.hint);
+    const failure = matched as unknown as { code: CapabilityErrorCode; hint: string };
+    opFail(
+      failure.code,
+      proposalErrorMessage(failure.code, failure.hint),
+      { hint: failure.hint }
+    );
   }
   const proposal = buildProposal(
     (matched as unknown as { match: CapabilityMatch }).match,
     rules
   );
   if (!proposal) {
-    opFail("E_CAPABILITY_UNMATCHED", rules.unmatchedHint);
+    opFail(
+      "E_CAPABILITY_UNMATCHED",
+      proposalErrorMessage("E_CAPABILITY_UNMATCHED", rules.unmatchedHint),
+      { hint: rules.unmatchedHint }
+    );
   }
   input.state.proposal = proposal;
   return { detail: { capabilityId: proposal.capabilityId, target: proposal.target } };
@@ -94,12 +104,20 @@ const generatePatch: OpHandler = async (input): Promise<OpResult> => {
     const diff = await input.ctx.rpc.call<WorkDiffResult>(RPC.work.diff, { projectId, runId });
     if (!diff.files.length) {
       await discard(input.ctx, projectId, runId);
-      opFail("E_EDIT_PATCH_FAILED", "没有可应用的改动");
+      // "Nothing to delete" is a user-visible no-op, not a hard failure.
+      opFail("no_changes", "没有可应用的改动", {
+        hint: "页面中没有可删除的目标文字"
+      });
     }
     input.state.diff = diff;
+    await input.ctx.append("ai.patch.ready", {
+      runId,
+      files: diff.files.map((file) => file.path)
+    });
     return { detail: { runId, files: diff.files.map((file) => file.path) } };
   } catch (err) {
-    if ((err as { code?: string }).code !== "E_EDIT_PATCH_FAILED") {
+    const code = (err as { code?: string }).code;
+    if (code !== "E_EDIT_PATCH_FAILED" && code !== "no_changes") {
       await discard(input.ctx, projectId, runId);
     }
     throw err;

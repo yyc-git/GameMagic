@@ -3,14 +3,12 @@ import type {
   AgentEvent,
   AgentTask,
   AiTrace,
-  CageSpec,
   HermesClassification,
   HermesRunResult,
   ModContext,
-  Patch,
-  WorkCageApplyResult,
   WorkDiffResult
 } from "gm-protocol";
+import type { CageSpec, Patch, WorkCageApplyResult } from "gm-protocol-edit";
 import { normalizeTrace, RPC } from "gm-protocol";
 import rawRules from "./capability-rules.json";
 import {

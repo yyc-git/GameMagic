@@ -2,7 +2,7 @@ import * as fs from "node:fs";
 import * as os from "node:os";
 import * as path from "node:path";
 import { defineFeature, loadFeature } from "jest-cucumber";
-import type { CageCheck, CageSpec } from "gm-protocol";
+import type { CageCheck, CageSpec } from "gm-protocol-edit";
 import { getEvents } from "../src/core";
 import { workCreate } from "../src/work";
 import { cageAndApply, makePatch, runCage, runCageWithRetry } from "../src/cage";

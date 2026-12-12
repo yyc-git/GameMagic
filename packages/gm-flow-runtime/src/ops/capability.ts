@@ -255,3 +255,22 @@ export function applyProposalToHtml(
   }
   return { ok: false, code: "E_CAPABILITY_UNMATCHED", error: "不支持的操作" };
 }
+
+/**
+ * User-facing error text. Kept identical to the pre-runtime flow so the
+ * capability layer does not regress into bare hints.
+ */
+export function proposalErrorMessage(code: CapabilityErrorCode, hint: string): string {
+  switch (code) {
+    case "E_CAPABILITY_UNMATCHED":
+      return `无法匹配当前能力：${hint}`;
+    case "E_CAPABILITY_PARAM_MISSING":
+      return hint;
+    case "E_CAPABILITY_PARAM_INVALID":
+      return hint;
+    case "E_CAPABILITY_TARGET_MISSING":
+      return hint;
+    default:
+      return hint;
+  }
+}

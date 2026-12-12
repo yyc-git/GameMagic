@@ -1,11 +1,5 @@
-import type {
-  CageSpec,
-  ModContext,
-  Patch,
-  PlatformModuleDefinition,
-  WorkCageApplyResult,
-  WorkDiffResult
-} from "gm-protocol";
+import type { ModContext, PlatformModuleDefinition, WorkDiffResult } from "gm-protocol";
+import type { CageSpec, Patch, WorkCageApplyResult } from "gm-protocol-edit";
 import { RPC } from "gm-protocol";
 import { type ModuleRunResult, runModule } from "../executor";
 import type { ActionProposal } from "../ops/capability";
@@ -88,6 +82,17 @@ async function removeProposal(ctx: ModContext, runId: string): Promise<void> {
   }
 }
 
+function hintOf(result: { error?: { message?: string; detail?: unknown } }): string | undefined {
+  const detail = result.error?.detail;
+  if (detail && typeof detail === "object") {
+    const hint = (detail as Record<string, unknown>).hint;
+    if (typeof hint === "string") {
+      return hint;
+    }
+  }
+  return result.error?.message;
+}
+
 function failureGate(result: { error?: { detail?: unknown } }): {
   blockedAt?: number | null;
   checks?: unknown;
@@ -126,7 +131,7 @@ export function createEditKind(definition: PlatformModuleDefinition): {
       proposal,
       classification: result.error?.code,
       error: result.error?.message,
-      hint: result.error?.message
+      hint: hintOf(result)
     };
   }
 
@@ -148,7 +153,7 @@ export function createEditKind(definition: PlatformModuleDefinition): {
         runId,
         classification: result.error?.code,
         error: result.error?.message,
-        hint: result.error?.message
+        hint: hintOf(result)
       };
     }
     try {

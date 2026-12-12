@@ -4,15 +4,15 @@ import * as http from "node:http";
 import * as os from "node:os";
 import * as path from "node:path";
 import { randomBytes } from "node:crypto";
+import type { WorkApplyResult } from "gm-protocol";
 import type {
   CageCheck,
   CageCheckId,
   CageSpec,
   Patch,
-  PatchFile,
-  WorkApplyResult
-} from "gm-protocol";
-import { PATCH_EXAMPLE, validatePatch } from "gm-protocol";
+  PatchFile
+} from "gm-protocol-edit";
+import { PATCH_EXAMPLE, validatePatch } from "gm-protocol-edit";
 import { repoRoot, workRoot } from "./config";
 import { emitEvent } from "./core";
 import { assertSpawnEnv, sanitizeChildEnv } from "./env";
@@ -20,7 +20,7 @@ import { fail } from "./errors";
 import { assertWithin, projectDir } from "./paths";
 import { workApply } from "./work";
 
-export type { CageCheck, CageSpec } from "gm-protocol";
+export type { CageCheck, CageSpec } from "gm-protocol-edit";
 
 const CHECK_NAMES: Record<CageCheckId, string> = {
   1: "结构",

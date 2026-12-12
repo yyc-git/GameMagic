@@ -10,6 +10,9 @@
   "dependencies": {
     "gm-kernel": "0.1.0",
     "gm-protocol": "0.2.0",
+    "gm-protocol-edit": "0.2.0",
+    "gm-protocol-project": "0.2.0",
+    "gm-protocol-run": "0.2.0",
     "gm-shared": "0.1.0"
   },
   "devDependencies": {

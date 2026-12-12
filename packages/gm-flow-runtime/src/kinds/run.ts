@@ -16,10 +16,22 @@ export function createRunKind(definition: PlatformModuleDefinition): {
 } {
   return {
     async run(ctx, params) {
+      await ctx.append("task.started", {
+        flow: "run",
+        steps: definition.steps.map((step) => step.id)
+      });
       const result = await runModule(definition, ctx, params ?? {});
       const reported = result.state.reported as
         | { url?: string; pid?: number; jobId?: string }
         | undefined;
+      if (result.ok && reported?.url) {
+        await ctx.append("run.started", {
+          url: reported.url,
+          pid: reported.pid,
+          jobId: reported.jobId
+        });
+        await ctx.append("task.done", {});
+      }
       return { ...result, url: reported?.url, pid: reported?.pid, jobId: reported?.jobId };
     }
   };

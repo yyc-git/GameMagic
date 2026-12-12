@@ -1,4 +1,5 @@
-import type { CageSpec, Patch, WorkCageApplyResult, WorkDiffResult } from "gm-protocol";
+import type { WorkDiffResult } from "gm-protocol";
+import type { CageSpec, Patch, WorkCageApplyResult } from "gm-protocol-edit";
 import { RPC } from "gm-protocol";
 import type { OpContext, OpHandler, OpResult } from "../executor";
 import {

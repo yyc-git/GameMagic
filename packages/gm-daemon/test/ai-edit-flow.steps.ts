@@ -2,7 +2,8 @@ import { createHash } from "node:crypto";
 import * as fs from "node:fs";
 import * as path from "node:path";
 import { defineFeature, loadFeature } from "jest-cucumber";
-import { normalizeTrace, RPC, type CageCheck, type RawMessage } from "gm-protocol";
+import { normalizeTrace, RPC, type RawMessage } from "gm-protocol";
+import type { CageCheck } from "gm-protocol-edit";
 import {
   platformEdit,
   platformProject,

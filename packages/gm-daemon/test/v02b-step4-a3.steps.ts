@@ -1,7 +1,8 @@
 import * as fs from "node:fs";
 import * as path from "node:path";
 import { defineFeature, loadFeature } from "jest-cucumber";
-import { RPC, type CageCheck } from "gm-protocol";
+import { RPC } from "gm-protocol";
+import type { CageCheck } from "gm-protocol-edit";
 import {
   platformEdit,
   platformProject,

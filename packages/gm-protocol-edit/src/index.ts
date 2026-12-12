@@ -1,3 +1,5 @@
+import type { WorkApplyResult } from "gm-protocol";
+
 /**
  * platform.edit contract: the patch / cage shapes are edit-only. Kept in its
  * own package so the shared protocol never depends on edit semantics.
@@ -157,4 +159,23 @@ export function validatePatch(value: unknown): PatchValidation {
 
 export function isPatch(value: unknown): value is Patch {
   return validatePatch(value).ok;
+}
+
+/**
+ * `work.cageApply` is the RPC the seven-gate cage is reached through. Its
+ * params/result are edit-only (they carry a `CageSpec` + `Patch`), so they live
+ * with the edit contract rather than the shared RPC primitives.
+ */
+export interface WorkCageApplyParams {
+  projectId: string;
+  runId: string;
+  spec: CageSpec;
+  patch: Patch;
+}
+
+export interface WorkCageApplyResult {
+  checks: CageCheck[];
+  ok: boolean;
+  blockedAt: number | null;
+  apply?: WorkApplyResult;
 }

@@ -13,14 +13,12 @@ export { mergeModuleDefinition } from "./definition";
 export {
   runKind,
   resolveKind,
-  KIND_PACKAGES,
   platformKindExecutors,
-  loadKindDefinition,
   createEditKind,
   createProjectKind,
   createRunKind
 } from "./kinds";
-export type { KindInput } from "./kinds";
+export type { KindInput, KindResolveOptions } from "./kinds";
 export type { EditProposalResult } from "./kinds/edit";
 export type { ProjectRunResult } from "./kinds/project";
 export type { RunKindResult } from "./kinds/run";

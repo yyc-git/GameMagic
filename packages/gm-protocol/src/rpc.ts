@@ -1,7 +1,11 @@
 import type { ErrorCode } from "./errors";
 import type { GmEventType } from "./events";
 import type { RawMessage } from "./trace";
-import type { CageCheck, CageSpec, Patch } from "gm-protocol-edit";
+// The shared RPC table is kind-agnostic, but a few wire payloads it *must*
+// describe are owned by a kind (e.g. `work.cageApply` carries a CageSpec/Patch).
+// Importing the type from the kind package is a necessary dependency at the RPC
+// boundary, not the shared package re-exporting edit semantics.
+import type { CageCheck } from "gm-protocol-edit";
 
 export const RPC = {
   fs: {
@@ -447,18 +451,9 @@ export interface WorkListResult {
   runs: WorkListEntry[];
 }
 
-export interface WorkCageApplyParams {
-  projectId: string;
-  runId: string;
-  spec: CageSpec;
-  patch: Patch;
-}
-export interface WorkCageApplyResult {
-  checks: CageCheck[];
-  ok: boolean;
-  blockedAt: number | null;
-  apply?: WorkApplyResult;
-}
+// `WorkCageApplyParams` / `WorkCageApplyResult` are edit-only shapes and now
+// live in `gm-protocol-edit` (see its barrel). The RPC method name itself stays
+// here because it is a shared wire primitive.
 
 // hermes.* (types only in V0.2 round 1)
 

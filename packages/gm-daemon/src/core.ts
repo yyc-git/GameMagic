@@ -18,9 +18,9 @@ import type {
   GmEventType,
   HealthResponse,
   HermesStatus,
-  ProjectSummary,
-  RunResult
+  ProjectSummary
 } from "gm-shared";
+import type { RunResult } from "gm-protocol-run";
 import { arch, DAEMON_VERSION, moduleRoots, META_DIR, projectsRoot, templateDir } from "./config";
 import { assertSpawnEnv, sanitizeChildEnv } from "./env";
 import { detectAgent } from "../../gm-agent/src/index";

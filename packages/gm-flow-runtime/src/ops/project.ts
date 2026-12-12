@@ -67,6 +67,13 @@ const commit: OpHandler = async (input): Promise<OpResult> => {
     });
   }
 
+  // Project creation records two checkpoints: the scaffolded baseline ("init")
+  // and the committed state ("scaffold"). Keep both so undo has a real base.
+  const init = await input.ctx.rpc.call<{ seq: number; label: string; step: number }>(
+    RPC.state.snapshot,
+    { projectId, label: "init", step: 0 }
+  );
+
   const config = {
     id: projectId,
     name,
@@ -79,29 +86,30 @@ const commit: OpHandler = async (input): Promise<OpResult> => {
     content: JSON.stringify(config, null, 2)
   });
 
-  const snapshot = await input.ctx.rpc.call<{ seq: number; label: string; step: number }>(
+  const lastStep = input.def.steps.length - 1;
+  const scaffold = await input.ctx.rpc.call<{ seq: number; label: string; step: number }>(
     RPC.state.snapshot,
-    { projectId, label: "scaffold", step: input.def.steps.length - 1 }
+    { projectId, label: "scaffold", step: lastStep }
   );
 
-  const checkpoint: TaskCheckpoint = {
-    seq: snapshot.seq,
-    step: input.def.steps.length - 1,
-    label: snapshot.label
-  };
+  const checkpoints: TaskCheckpoint[] = [
+    { seq: init.seq, step: 0, label: init.label },
+    { seq: scaffold.seq, step: lastStep, label: scaffold.label }
+  ];
   await input.ctx.rpc.call(RPC.state.taskPut, {
     projectId,
     task: {
       steps: input.def.steps.map((step) => step.id),
-      index: checkpoint.step,
-      checkpoints: [checkpoint],
-      cursor: 0
+      index: lastStep,
+      checkpoints,
+      cursor: checkpoints.length - 1
     }
   });
 
   await input.ctx.append("project.created", { name, requirement });
-  input.state.checkpointSeq = snapshot.seq;
-  return { detail: { checkpointSeq: snapshot.seq, label: snapshot.label } };
+  input.state.checkpoints = checkpoints;
+  input.state.checkpointSeq = scaffold.seq;
+  return { detail: { checkpointSeq: scaffold.seq, checkpoints } };
 };
 
 export const projectOps: Record<string, OpHandler> = {

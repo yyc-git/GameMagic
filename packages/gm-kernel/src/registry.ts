@@ -5,6 +5,14 @@ export interface PlatformModuleRegistration {
   definition: PlatformModuleDefinition;
   status: PlatformModuleStatus;
   reasons: string[];
+  /**
+   * Where the behaviour definition lives on disk. The runtime re-reads this so
+   * execution is driven by the registered implementation, never a hard-coded
+   * package name. Absent for purely in-memory test registrations.
+   */
+  definitionPath?: string;
+  /** The package manifest that supplies identity (id/kind/entry). */
+  rootManifestPath?: string;
 }
 
 export interface PlatformResolveResult {
@@ -41,9 +49,10 @@ export class PlatformModuleRegistry {
   register(
     definition: PlatformModuleDefinition,
     status: PlatformModuleStatus = "available",
-    reasons: string[] = []
+    reasons: string[] = [],
+    paths: Pick<PlatformModuleRegistration, "definitionPath" | "rootManifestPath"> = {}
   ): void {
-    const next: PlatformModuleRegistration = { definition, status, reasons };
+    const next: PlatformModuleRegistration = { definition, status, reasons, ...paths };
     const existing = this.entries.get(definition.id);
     if (existing && rank(existing) >= rank(next)) {
       return;

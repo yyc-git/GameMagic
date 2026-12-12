@@ -73,6 +73,29 @@ function whenMatches(step: PlatformModuleStep, invocation: Record<string, unknow
   return invocation[step.when.param] === step.when.equals;
 }
 
+/**
+ * Emit the per-step progress event. Event delivery is best effort: a broken
+ * event sink must never change whether the step itself ran.
+ */
+async function emitStepDone(
+  ctx: ModContext,
+  outcome: StepOutcome,
+  durationMs: number
+): Promise<void> {
+  try {
+    await ctx.append("step.done", {
+      step: outcome.stepId,
+      stepId: outcome.stepId,
+      op: outcome.op,
+      ok: outcome.ok,
+      status: outcome.status,
+      durationMs
+    });
+  } catch {
+    // Progress reporting is not part of the step contract.
+  }
+}
+
 async function runCleanups(cleanups: Array<() => void | Promise<void>>): Promise<void> {
   for (const cleanup of cleanups.splice(0).reverse()) {
     try {
@@ -104,14 +127,16 @@ export async function executeSteps(
   for (const step of def.steps) {
     const required = step.required !== false;
     if (!whenMatches(step, invocation)) {
-      outcomes.push({
+      const outcome: StepOutcome = {
         ok: true,
         status: "skipped",
         stepId: step.id,
         op: step.op,
         required,
         detail: { reason: "when", when: step.when }
-      });
+      };
+      outcomes.push(outcome);
+      await emitStepDone(ctx, outcome, 0);
       continue;
     }
 
@@ -124,19 +149,22 @@ export async function executeSteps(
         message: `未知步骤 op: ${step.op}`,
         detail: { stepId: step.id, op: step.op }
       };
-      outcomes.push({
+      const outcome: StepOutcome = {
         ok: false,
         status: "failed",
         stepId: step.id,
         op: step.op,
         required,
         error
-      });
+      };
+      outcomes.push(outcome);
+      await emitStepDone(ctx, outcome, 0);
       failedStep = step.id;
       failure = error;
       break;
     }
 
+    const startedAt = Date.now();
     try {
       const result = await handler({
         ctx,
@@ -147,7 +175,7 @@ export async function executeSteps(
         state,
         registerCleanup: (fn) => cleanups.push(fn)
       });
-      outcomes.push({
+      const outcome: StepOutcome = {
         ok: true,
         status: "done",
         stepId: step.id,
@@ -155,14 +183,16 @@ export async function executeSteps(
         required,
         detail: result.detail,
         warning: result.warning
-      });
+      };
+      outcomes.push(outcome);
+      await emitStepDone(ctx, outcome, Date.now() - startedAt);
     } catch (err) {
       const error = toRunError(err);
       const canSkip = !required || step.onError === "continue";
       if (canSkip) {
         const warning = `${step.id}: ${error.message}`;
         warnings.push(warning);
-        outcomes.push({
+        const outcome: StepOutcome = {
           ok: false,
           status: "failed",
           stepId: step.id,
@@ -170,17 +200,21 @@ export async function executeSteps(
           required,
           error,
           warning
-        });
+        };
+        outcomes.push(outcome);
+        await emitStepDone(ctx, outcome, Date.now() - startedAt);
         continue;
       }
-      outcomes.push({
+      const outcome: StepOutcome = {
         ok: false,
         status: "failed",
         stepId: step.id,
         op: step.op,
         required,
         error
-      });
+      };
+      outcomes.push(outcome);
+      await emitStepDone(ctx, outcome, Date.now() - startedAt);
       failedStep = step.id;
       failure = error;
       break;

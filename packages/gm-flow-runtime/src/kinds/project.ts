@@ -21,15 +21,21 @@ export function createProjectKind(definition: PlatformModuleDefinition): {
         requirement: ctx.project.requirement ?? "",
         ...(params ?? {})
       };
+      await ctx.append("task.started", {
+        flow: "new",
+        steps: definition.steps.map((step) => step.id)
+      });
       const result = await runModule(definition, ctx, input);
-      const checkpointSeq = result.state.checkpointSeq;
+      if (result.ok) {
+        await ctx.append("task.done", {});
+      }
+      const checkpoints = Array.isArray(result.state.checkpoints)
+        ? (result.state.checkpoints as unknown[])
+        : undefined;
       return {
         ...result,
         id: ctx.project.id,
-        checkpoints:
-          typeof checkpointSeq === "number"
-            ? [{ seq: checkpointSeq, step: definition.steps.length - 1, label: "scaffold" }]
-            : undefined
+        checkpoints
       };
     }
   };

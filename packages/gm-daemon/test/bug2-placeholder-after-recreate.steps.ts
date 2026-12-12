@@ -101,7 +101,12 @@ defineFeature(feature, (test) => {
 
     when(/^为项目 "([^"]+)" 推进一个检查点并撤销$/, async (projectId: string) => {
       await api!.rpc(RPC.state.advance, { projectId });
-      const res = await api!.rpc<{ task: { cursor: number } }>(RPC.state.undo, { projectId });
+      // Creation leaves two checkpoints (init + scaffold), so undoing back to
+      // the scaffolded baseline takes more than one step.
+      let res = await api!.rpc<{ task: { cursor: number } }>(RPC.state.undo, { projectId });
+      while (res.task.cursor > 0) {
+        res = await api!.rpc<{ task: { cursor: number } }>(RPC.state.undo, { projectId });
+      }
       expect(res.task.cursor).toBe(0);
     });
 

@@ -172,6 +172,8 @@ export function isPlatformOp(value: string): value is PlatformOp {
 export type PlatformModuleStatus =
   | "available"
   | "unavailable"
+  | "invalid-json"
+  | "invalid-steps"
   | "invalid-kind"
   | "duplicate"
   | "asset-missing"

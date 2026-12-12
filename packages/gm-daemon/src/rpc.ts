@@ -403,7 +403,7 @@ async function moduleRun(params: any): Promise<unknown> {
     params: params.params ?? {},
     runId: params.runId
   };
-  return runKind(params.kind, ctx, input);
+  return runKind(params.kind, ctx, input, { registry: loadPlatformRegistry().registry });
 }
 
 // sys.*
