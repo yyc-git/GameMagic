@@ -1,11 +1,7 @@
 import type { ErrorCode } from "./errors";
 import type { GmEventType } from "./events";
 import type { RawMessage } from "./trace";
-// The shared RPC table is kind-agnostic, but a few wire payloads it *must*
-// describe are owned by a kind (e.g. `work.cageApply` carries a CageSpec/Patch).
-// Importing the type from the kind package is a necessary dependency at the RPC
-// boundary, not the shared package re-exporting edit semantics.
-import type { CageCheck } from "gm-protocol-edit";
+import type { CageCheck } from "./constants";
 
 export const RPC = {
   fs: {

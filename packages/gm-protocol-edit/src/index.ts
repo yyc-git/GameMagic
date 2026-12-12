@@ -1,8 +1,10 @@
-import type { WorkApplyResult } from "gm-protocol";
+import type { CageCheck, WorkApplyResult } from "gm-protocol";
+
+export type { CageCheck, CageCheckId } from "gm-protocol";
 
 /**
- * platform.edit contract: the patch / cage shapes are edit-only. Kept in its
- * own package so the shared protocol never depends on edit semantics.
+ * platform.edit contract: the patch / cage-spec shapes are edit-only. Kept in
+ * its own package so the shared protocol never depends on edit semantics.
  */
 /**
  * Patch is the only shape an agent may hand back to the platform. It is a set
@@ -57,20 +59,6 @@ export interface CageSpec {
   runtime?: CageRuntimeSpec;
 }
 
-export type CageCheckId = 1 | 2 | 3 | 4 | 5 | 6 | 7;
-
-export interface CageCheck {
-  id: CageCheckId;
-  name: string;
-  ok: boolean;
-  detail: string;
-  /**
-   * True when the gate was intentionally not executed (e.g. the project has no
-   * test script at all). A skipped gate does not block apply, but it must never
-   * be reported as if the check actually ran (audit N6).
-   */
-  skipped?: boolean;
-}
 
 export const PATCH_EXAMPLE = JSON.stringify(
   {
