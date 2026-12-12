@@ -16,7 +16,13 @@ import * as fs from "node:fs";
 import * as path from "node:path";
 
 const repo = process.cwd();
-const modulesRoot = path.join(repo, "platform-modules");
+// 平台模组与游戏模组同一纪律：src/ 里只有 json（包结构 package.json 在目录根，允许）。
+// 游戏侧还有 asset-lib 模板里的派生副本，一并纳入，防止模板与仓根走样。
+const ROOTS = [
+  path.join(repo, "platform-modules"),
+  path.join(repo, "game-modules"),
+  path.join(repo, "asset-lib", "template", "game-scaffold", "files", "game-modules")
+];
 
 function walk(dir, out) {
   if (!fs.existsSync(dir)) {
@@ -33,28 +39,35 @@ function walk(dir, out) {
   return out;
 }
 
-const modules = fs.existsSync(modulesRoot)
-  ? fs
-      .readdirSync(modulesRoot, { withFileTypes: true })
-      .filter((entry) => entry.isDirectory())
-      .map((entry) => entry.name)
-      .sort()
-  : [];
-
+const scanned = [];
 const violations = [];
-for (const id of modules) {
-  const srcDir = path.join(modulesRoot, id, "src");
-  for (const file of walk(srcDir, [])) {
-    if (file.endsWith(".json")) {
+for (const modulesRoot of ROOTS) {
+  if (!fs.existsSync(modulesRoot)) {
+    continue;
+  }
+  const modules = fs
+    .readdirSync(modulesRoot, { withFileTypes: true })
+    .filter((entry) => entry.isDirectory())
+    .map((entry) => entry.name)
+    .sort();
+  for (const id of modules) {
+    const srcDir = path.join(modulesRoot, id, "src");
+    if (!fs.existsSync(srcDir)) {
       continue;
     }
-    violations.push(path.relative(repo, file).split(path.sep).join("/"));
+    scanned.push(`${path.relative(repo, srcDir).split(path.sep).join("/")}`);
+    for (const file of walk(srcDir, [])) {
+      if (file.endsWith(".json")) {
+        continue;
+      }
+      violations.push(path.relative(repo, file).split(path.sep).join("/"));
+    }
   }
 }
 
 if (violations.length > 0) {
   console.error(
-    `FAIL module-purity: ${violations.length} non-.json file(s) under platform-modules/*/src`
+    `FAIL module-purity: ${violations.length} non-.json file(s) under <module>/*/src (platform + game + template)`
   );
   for (const file of violations) {
     console.error(` - ${file}`);
@@ -63,5 +76,5 @@ if (violations.length > 0) {
 }
 
 console.log(
-  `PASS module-purity: ${modules.length} platform module(s) have only .json under src/`
+  `PASS module-purity: ${scanned.length} module src/ dir(s) have only .json files (platform + game + template)`
 );

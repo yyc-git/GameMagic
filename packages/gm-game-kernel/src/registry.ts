@@ -130,6 +130,31 @@ export function loadGameModules(roots: string[]): GameModuleRegistry {
           `protocol "${definition.protocol}" 与种类 ${kind} 不匹配（应为 ${GAME_MODULE_KIND_PROTOCOL[kind]}）`
         );
       }
+      // 内容文件 src/module.json（与平台模组同构：根 module.json 是清单，
+      // src/module.json 是内容）。内容可选（纯清单模组也合法），但一旦存在就必须合法。
+      const contentPath = path.join(dir, "src", "module.json");
+      if (fs.existsSync(contentPath)) {
+        let content: unknown;
+        try {
+          content = JSON.parse(fs.readFileSync(contentPath, "utf8"));
+        } catch (error) {
+          throw new GameModuleManifestError(contentPath, `JSON 解析失败: ${(error as Error).message}`);
+        }
+        if (content === null || typeof content !== "object" || Array.isArray(content)) {
+          throw new GameModuleManifestError(contentPath, "内容必须是 JSON 对象");
+        }
+        const overlay = content as Record<string, unknown>;
+        // 内容不允许改写身份字段（id/kind/protocol 只属于根清单）
+        for (const reserved of ["id", "kind", "protocol"] as const) {
+          if (reserved in overlay) {
+            throw new GameModuleManifestError(
+              contentPath,
+              `内容文件不允许声明 "${reserved}"（只属于根 module.json）`
+            );
+          }
+        }
+        definition = { ...definition, ...overlay } as GameModuleDefinition;
+      }
       registry.register({
         id: definition.id,
         kind,

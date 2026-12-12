@@ -1,0 +1,22 @@
+{
+  "schemaVersion": 1,
+  "label": "首页",
+  "description": "游戏首页：项目列表、运行预览、AI 改进三个面板",
+  "page": {
+    "title": "首页",
+    "panels": [
+      {
+        "id": "project-list",
+        "label": "项目列表"
+      },
+      {
+        "id": "run-preview",
+        "label": "运行预览"
+      },
+      {
+        "id": "ai-panel",
+        "label": "AI 改进"
+      }
+    ]
+  }
+}

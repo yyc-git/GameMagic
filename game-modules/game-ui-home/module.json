@@ -6,13 +6,5 @@
   "protocol": "gm-game-protocol-page",
   "protocolRange": "^0.2.0",
   "params": { "page": "home", "title": "首页" },
-  "page": {
-    "title": "首页",
-    "panels": [
-      { "id": "project-list", "label": "项目列表" },
-      { "id": "run-preview", "label": "运行预览" },
-      { "id": "ai-panel", "label": "AI 改进" }
-    ]
-  },
   "ui": { "action": false, "panel": "home" }
 }

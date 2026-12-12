@@ -1,0 +1,8 @@
+{
+  "name": "gm-game-ui-home",
+  "version": "0.2.0",
+  "private": true,
+  "dependencies": {
+    "gm-game-protocol-page": "0.2.0"
+  }
+}

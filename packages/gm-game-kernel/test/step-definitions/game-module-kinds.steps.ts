@@ -232,8 +232,29 @@ defineFeature(feature, (test) => {
     });
   });
 
+  test("内容文件 src/module.json 被合并进定义", ({ given, when, then }) => {
+    let content: Record<string, unknown> = {};
+    let merged: { page?: { panels?: unknown[] } } | undefined;
+
+    given(/^读取 game-ui-home 的内容文件$/, () => {
+      const p = path.join(repoRoot, "game-modules", "game-ui-home", "src", "module.json");
+      content = JSON.parse(fs.readFileSync(p, "utf8"));
+    });
+
+    when(/^加载游戏模组$/, () => {
+      const registry = loadGameModules([path.join(repoRoot, "game-modules")]);
+      const found = registry.byKind("game.page").find((m) => m.id === "game-ui-home");
+      merged = (found?.definition ?? undefined) as { page?: { panels?: unknown[] } } | undefined;
+    });
+
+    then(/^合并后的定义应含 page.panels 三项$/, () => {
+      expect(content.page).toBeTruthy();
+      expect(merged?.page?.panels).toHaveLength(3);
+    });
+  });
+
   test("game-ui-home 声明为 page 种类", ({ given, when, then, and }) => {
-    given(/^读取 game-ui-home 的 module\.json$/, () => {
+    given(/^读取 game-ui-home 的 module.json$/, () => {
       manifest = JSON.parse(
         fs.readFileSync(
           path.join(repoRoot, "game-modules", "game-ui-home", "module.json"),

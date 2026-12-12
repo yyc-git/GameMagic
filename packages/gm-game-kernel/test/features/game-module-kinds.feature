@@ -40,6 +40,11 @@ Feature: 游戏模组种类
     Then 抛出错误码 E_GAME_MODULE_MANIFEST_INVALID
     And 错误信息应提到清单必须是 JSON 对象
 
+  Scenario: 内容文件 src/module.json 被合并进定义
+    Given 读取 game-ui-home 的内容文件
+    When 加载游戏模组
+    Then 合并后的定义应含 page.panels 三项
+
   Scenario: game-ui-home 声明为 page 种类
     Given 读取 game-ui-home 的 module.json
     When 校验声明
