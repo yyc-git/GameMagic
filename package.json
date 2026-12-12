@@ -20,7 +20,7 @@
     "test": "jest --config jest.config.ts --runInBand --forceExit",
     "e2e:regression": "node test/e2e/run-regression.cjs",
     "e2e:gm": "node test/e2e/run-regression.cjs --env local --scenarios gm-smoke",
-    "typecheck": "tsrs -p packages/gm-protocol/tsconfig.json --noEmit && tsrs -p packages/gm-shared/tsconfig.json --noEmit && tsrs -p packages/gm-agent/tsconfig.json --noEmit && tsrs -p packages/gm-kernel/tsconfig.json --noEmit && tsrs -p packages/gm-daemon/tsconfig.json --noEmit && tsrs -p packages/gm-ui/tsconfig.json --noEmit && tsrs -p tsconfig.scripts.json --noEmit",
+    "typecheck": "tsrs -p packages/gm-protocol/tsconfig.json --noEmit && tsrs -p packages/gm-shared/tsconfig.json --noEmit && tsrs -p packages/gm-agent/tsconfig.json --noEmit && tsrs -p packages/gm-kernel/tsconfig.json --noEmit && tsrs -p packages/gm-game-kernel/tsconfig.json --noEmit && tsrs -p packages/gm-daemon/tsconfig.json --noEmit && tsrs -p packages/gm-ui/tsconfig.json --noEmit && tsrs -p tsconfig.scripts.json --noEmit",
     "verify:skeleton": "tsx scripts/verify-skeleton.ts",
     "verify:flow": "tsx scripts/verify-flow.ts",
     "verify:boundary": "tsx scripts/verify-kernel-boundary.ts",
