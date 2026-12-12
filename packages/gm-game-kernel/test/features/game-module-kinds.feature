@@ -23,6 +23,11 @@ Feature: 游戏模组种类
     When 尝试注册
     Then 抛出错误码 E_GAME_MODULE_KIND_UNKNOWN
 
+  Scenario: 坏 JSON 的 module.json 必须报错而不是被静默跳过
+    Given 一个 module.json 语法错误的模组目录
+    When 加载该目录的游戏模组
+    Then 抛出错误码 E_GAME_MODULE_MANIFEST_INVALID
+
   Scenario: game-ui-home 声明为 page 种类
     Given 读取 game-ui-home 的 module.json
     When 校验声明

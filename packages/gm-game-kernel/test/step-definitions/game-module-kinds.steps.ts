@@ -1,10 +1,13 @@
 import * as fs from "node:fs";
+import * as os from "node:os";
 import * as path from "node:path";
 import { defineFeature, loadFeature } from "jest-cucumber";
 import {
   createGameKernel,
   GameModuleRegistry,
   GAME_MODULE_KIND_UNKNOWN,
+  GAME_MODULE_MANIFEST_INVALID,
+  loadGameModules,
   type GameKernel,
   type GameModule,
   type RenderOutput
@@ -140,6 +143,32 @@ defineFeature(feature, (test) => {
     then(/^抛出错误码 E_GAME_MODULE_KIND_UNKNOWN$/, () => {
       expect(registerError).toBeInstanceOf(Error);
       expect((registerError as { code?: string }).code).toBe(GAME_MODULE_KIND_UNKNOWN);
+    });
+  });
+
+  test("坏 JSON 的 module.json 必须报错而不是被静默跳过", ({ given, when, then }) => {
+    let tmpRoot = "";
+    let thrown: unknown;
+
+    given(/^一个 module.json 语法错误的模组目录$/, () => {
+      tmpRoot = fs.mkdtempSync(path.join(os.tmpdir(), "gm-bad-manifest-"));
+      const dir = path.join(tmpRoot, "broken");
+      fs.mkdirSync(dir, { recursive: true });
+      fs.writeFileSync(path.join(dir, "module.json"), "{ broken json", "utf8");
+    });
+
+    when(/^加载该目录的游戏模组$/, () => {
+      try {
+        loadGameModules([tmpRoot]);
+      } catch (error) {
+        thrown = error;
+      }
+      fs.rmSync(tmpRoot, { recursive: true, force: true });
+    });
+
+    then(/^抛出错误码 E_GAME_MODULE_MANIFEST_INVALID$/, () => {
+      expect(thrown).toBeInstanceOf(Error);
+      expect((thrown as { code?: string }).code).toBe(GAME_MODULE_MANIFEST_INVALID);
     });
   });
 

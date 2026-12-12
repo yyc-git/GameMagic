@@ -1,5 +1,5 @@
 import { Loop, type LoopLog, type RenderOutput } from "./loop";
-import { loadGameModules, type GameModuleRecord } from "./registry";
+import { assertGameModuleKind, loadGameModules, type GameModuleRecord } from "./registry";
 import { renderPageDefinition } from "./renderer-page";
 import type { GameModule, GameModuleKind } from "./protocol";
 
@@ -10,7 +10,9 @@ export { Loop } from "./loop";
 export { renderPageDefinition, GAME_PAGE_INVALID } from "./renderer-page";
 export {
   GameModuleKindError,
+  GameModuleManifestError,
   GAME_MODULE_KIND_UNKNOWN,
+  GAME_MODULE_MANIFEST_INVALID,
   GameModuleRegistry,
   GAME_MODULE_KINDS,
   assertGameModuleKind,
@@ -62,29 +64,39 @@ export function createGameKernel(options: GameKernelOptions = {}): GameKernel {
   const registry = loadGameModules(roots);
   let loop: Loop | undefined;
 
+  function recordsByKind(ids?: string[]): {
+    pages: GameModuleRecord[];
+    logics: GameModuleRecord[];
+  } {
+    const wanted = ids && ids.length > 0 ? new Set(ids) : undefined;
+    const keep = (record: GameModuleRecord): boolean => !wanted || wanted.has(record.id);
+    return {
+      pages: registry.byKind("game.page").filter(keep),
+      logics: registry.byKind("game.logic").filter(keep)
+    };
+  }
+
   function recordsFor(ids?: string[]): GameModuleRecord[] {
-    if (!ids || ids.length === 0) {
-      return registry.all();
-    }
-    const out: GameModuleRecord[] = [];
-    for (const id of ids) {
-      const record = registry.get(id);
-      if (record) {
-        out.push(record);
-      }
-    }
-    return out;
+    const { pages, logics } = recordsByKind(ids);
+    return [...pages, ...logics];
   }
 
   function resolveModules(ids?: string[]): GameModule[] {
     if (options.modules && options.modules.length > 0) {
-      if (!ids || ids.length === 0) {
-        return options.modules;
+      const wanted = ids && ids.length > 0 ? new Set(ids) : undefined;
+      const selected = wanted
+        ? options.modules.filter((module) => wanted.has(module.id))
+        : options.modules;
+      for (const module of selected) {
+        assertGameModuleKind(module.kind, module.id);
       }
-      const wanted = new Set(ids);
-      return options.modules.filter((module) => wanted.has(module.id));
+      return [
+        ...selected.filter((module) => module.kind === "game.page"),
+        ...selected.filter((module) => module.kind === "game.logic")
+      ];
     }
-    return recordsFor(ids).map(moduleFromRecord);
+    const { pages, logics } = recordsByKind(ids);
+    return [...pages.map(moduleFromRecord), ...logics.map(moduleFromRecord)];
   }
 
   return {

@@ -102,6 +102,8 @@ defineFeature(feature, (test) => {
     then(/^logic 的 update 应被调用一次$/, () => {
       expect(frameError).toBeUndefined();
       expect(updateCalls).toBe(1);
+      const updates = customKernel.logs().filter((entry) => entry.type === "update");
+      expect(updates).toHaveLength(1);
     });
 
     and(/^page 的 render 应被调用一次$/, () => {

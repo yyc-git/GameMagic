@@ -13,11 +13,28 @@ export const GAME_MODULE_KINDS: readonly GameModuleKind[] = ["game.page", "game.
 
 export const GAME_MODULE_KIND_UNKNOWN = "E_GAME_MODULE_KIND_UNKNOWN";
 
+/**
+ * 清单文件本身不合法（JSON 语法错 / 缺 id）。
+ * 与平台侧一致：坏 JSON 不许静默跳过——用户写错 module.json 时零提示，
+ * 表现为「模组神秘不生效」，比直接报错难查得多。
+ */
+export const GAME_MODULE_MANIFEST_INVALID = "E_GAME_MODULE_MANIFEST_INVALID";
+
+export class GameModuleManifestError extends Error {
+  readonly code = GAME_MODULE_MANIFEST_INVALID;
+
+  constructor(manifestPath: string, reason: string) {
+    super(`${GAME_MODULE_MANIFEST_INVALID}: ${manifestPath} — ${reason}`);
+    this.name = "GameModuleManifestError";
+  }
+}
+
 export class GameModuleKindError extends Error {
   readonly code = GAME_MODULE_KIND_UNKNOWN;
 
-  constructor(kind: unknown) {
-    super(`${GAME_MODULE_KIND_UNKNOWN}: ${String(kind)}`);
+  constructor(kind: unknown, id?: string) {
+    const where = id ? `module "${id}"` : "module";
+    super(`${GAME_MODULE_KIND_UNKNOWN}: ${where} declares unsupported kind "${String(kind)}"`);
     this.name = "GameModuleKindError";
   }
 }
@@ -26,9 +43,9 @@ export function isGameModuleKind(value: unknown): value is GameModuleKind {
   return typeof value === "string" && (GAME_MODULE_KINDS as readonly string[]).includes(value);
 }
 
-export function assertGameModuleKind(value: unknown): GameModuleKind {
+export function assertGameModuleKind(value: unknown, id?: string): GameModuleKind {
   if (!isGameModuleKind(value)) {
-    throw new GameModuleKindError(value);
+    throw new GameModuleKindError(value, id);
   }
   return value;
 }
@@ -41,7 +58,7 @@ export class GameModuleRegistry {
   private readonly byKindMap = new Map<GameModuleKind, GameModuleRecord[]>();
 
   register(record: GameModuleRecord): void {
-    const kind = assertGameModuleKind(record.kind);
+    const kind = assertGameModuleKind(record.kind, record.id);
     const list = this.byKindMap.get(kind) ?? [];
     list.push({ ...record, kind });
     this.byKindMap.set(kind, list);
@@ -81,15 +98,15 @@ export function loadGameModules(roots: string[]): GameModuleRegistry {
       let definition: GameModuleDefinition;
       try {
         definition = JSON.parse(fs.readFileSync(manifestPath, "utf8")) as GameModuleDefinition;
-      } catch {
-        continue;
+      } catch (error) {
+        throw new GameModuleManifestError(manifestPath, `JSON 解析失败: ${(error as Error).message}`);
       }
-      if (typeof definition.id !== "string") {
-        continue;
+      if (typeof definition.id !== "string" || definition.id.length === 0) {
+        throw new GameModuleManifestError(manifestPath, "缺少字符串字段 id");
       }
       registry.register({
         id: definition.id,
-        kind: assertGameModuleKind(definition.kind),
+        kind: assertGameModuleKind(definition.kind, definition.id),
         dir,
         definition
       });

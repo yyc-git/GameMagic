@@ -10,8 +10,7 @@
   "dependencies": {
     "gm-game-protocol": "0.2.0",
     "gm-game-protocol-logic": "0.2.0",
-    "gm-game-protocol-page": "0.2.0",
-    "gm-protocol": "0.2.0"
+    "gm-game-protocol-page": "0.2.0"
   },
   "devDependencies": {
     "@types/jest": "^29.5.14",
