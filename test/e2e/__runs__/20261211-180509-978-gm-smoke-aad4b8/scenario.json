@@ -1,0 +1,23 @@
+{
+  "name": "gm-smoke",
+  "description": "建项目 → 加文字 → 应用 → 运行 → 页面断言（真实链路）",
+  "blocks": [
+    { "type": "browser", "players": 1, "headless": true, "viewport": { "width": 1280, "height": 900 } },
+    { "type": "goto" },
+    {
+      "type": "createProject",
+      "name": "E2E 项目",
+      "description": "端到端验证项目"
+    },
+    {
+      "type": "aiAddText",
+      "prompt": "在页面加一句『端到端验证』"
+    },
+    { "type": "runProject" },
+    { "type": "assertFrameText", "player": 0, "text": "端到端验证", "timeout": 60000 },
+    { "type": "assertFrameText", "player": 0, "text": "E2E 项目", "timeout": 60000 },
+    { "type": "assertText", "player": 0, "text": "改动已应用", "timeout": 30000 },
+    { "type": "screenshot", "player": 0, "label": "gm-smoke" },
+    { "type": "saveLogs", "player": 0, "label": "gm-smoke" }
+  ]
+}

@@ -1,0 +1,31 @@
+{
+  "schemaVersion": 1,
+  "runId": "20261212-043826-234-gm-smoke-25fcdf",
+  "package": "gamemagic",
+  "scenario": {
+    "sourcePath": "D:\\Github\\GameMagic\\test\\e2e\\scenarios\\gm-smoke.json",
+    "sha256": "addc75dae7e66ecfa519951d00467a1a97ab8c8801a7b4b8e0495af14c131aa6",
+    "copy": "scenario.json"
+  },
+  "url": "http://127.0.0.1:43100/",
+  "startedAt": "2026-12-12T04:38:26.235Z",
+  "endedAt": "2026-12-12T04:38:44.722Z",
+  "status": "passed",
+  "exitCode": 0,
+  "result": {
+    "passed": true,
+    "failedBlock": null,
+    "pageErrors": []
+  },
+  "blocks": {
+    "total": 10,
+    "executed": 10,
+    "failed": 0
+  },
+  "counts": {
+    "logs": 2,
+    "screenshots": 1,
+    "state": 0,
+    "perf": 0
+  }
+}
