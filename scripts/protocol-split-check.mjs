@@ -72,6 +72,39 @@ if (violations.length > 0) {
   process.exit(1);
 }
 
+// Game protocols: shared must not depend on (or mention) kind-specific packages
+// or concrete module ids; page/logic may only depend on the shared package.
+const gameViolations = [];
+const gameSharedDir = path.join(repo, "packages", "gm-game-protocol", "src");
+if (fs.existsSync(gameSharedDir)) {
+  for (const name of fs.readdirSync(gameSharedDir).filter((entry) => entry.endsWith(".ts"))) {
+    const text = fs.readFileSync(path.join(gameSharedDir, name), "utf8");
+    if (/(?:from|require\()\s*["']gm-game-protocol-(?:page|logic)["']|["']game-ui-home["']/.test(text)) {
+      gameViolations.push(`packages/gm-game-protocol/src/${name} imports a kind-specific package or names a concrete module id`);
+    }
+  }
+}
+for (const kindPkg of ["gm-game-protocol-page", "gm-game-protocol-logic"]) {
+  const manifestPath = path.join(repo, "packages", kindPkg, "package.json");
+  if (!fs.existsSync(manifestPath)) {
+    continue;
+  }
+  const manifest = JSON.parse(fs.readFileSync(manifestPath, "utf8"));
+  for (const dep of Object.keys(manifest.dependencies ?? {})) {
+    if (dep !== "gm-game-protocol") {
+      gameViolations.push(`packages/${kindPkg}/package.json depends on ${dep} (only gm-game-protocol allowed)`);
+    }
+  }
+}
+
+if (gameViolations.length > 0) {
+  console.error(`FAIL protocol-split: ${gameViolations.length} game-protocol dependency violation(s)`);
+  for (const item of gameViolations) {
+    console.error(" - " + item);
+  }
+  process.exit(1);
+}
+
 console.log(
-  `PASS protocol-split: gm-protocol/src has only kind-agnostic files (${present.length} files)`
+  `PASS protocol-split: gm-protocol/src has only kind-agnostic files (${present.length} files); game protocols depend one-way`
 );

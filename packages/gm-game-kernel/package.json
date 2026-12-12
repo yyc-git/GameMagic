@@ -1,6 +1,6 @@
 {
   "name": "gm-game-kernel",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "private": true,
   "main": "src/index.ts",
   "types": "src/index.ts",
@@ -8,6 +8,9 @@
     "test": "jest --config jest.config.cjs"
   },
   "dependencies": {
+    "gm-game-protocol": "0.2.0",
+    "gm-game-protocol-logic": "0.2.0",
+    "gm-game-protocol-page": "0.2.0",
     "gm-protocol": "0.2.0"
   },
   "devDependencies": {

@@ -1,11 +1,22 @@
-import { Loop, type LoopLog } from "./loop";
-import { inertModule, loadGameModules, type GameModuleRecord } from "./registry";
+import { Loop, type LoopLog, type RenderOutput } from "./loop";
+import { loadGameModules, type GameModuleRecord } from "./registry";
+import { renderPageDefinition } from "./renderer-page";
 import type { GameModule, GameModuleKind } from "./protocol";
 
-export type { GameModule, GameModuleKind, GameModuleContext } from "./protocol";
-export type { LoopLog } from "./loop";
+export type { GameModule, GameModuleContext, GameModuleKind, GameModuleDefinition } from "./protocol";
+export type { LoopLog, RenderOutput } from "./loop";
+export type { RenderedPage } from "./renderer-page";
 export { Loop } from "./loop";
-export { GameModuleRegistry, loadGameModules } from "./registry";
+export { renderPageDefinition, GAME_PAGE_INVALID } from "./renderer-page";
+export {
+  GameModuleKindError,
+  GAME_MODULE_KIND_UNKNOWN,
+  GameModuleRegistry,
+  GAME_MODULE_KINDS,
+  assertGameModuleKind,
+  isGameModuleKind,
+  loadGameModules
+} from "./registry";
 export type { GameModuleRecord } from "./registry";
 
 export interface GameKernelOptions {
@@ -24,7 +35,20 @@ export interface GameKernel {
   render(): void;
   frame(dt?: number): void;
   logs(): LoopLog[];
+  mounted(): RenderOutput[];
+  renders(): RenderOutput[];
   modules(): { id: string; kind: GameModuleKind }[];
+}
+
+function moduleFromRecord(record: GameModuleRecord): GameModule {
+  if (record.kind === "game.page") {
+    return {
+      kind: "game.page",
+      id: record.id,
+      render: () => renderPageDefinition(record.definition)
+    };
+  }
+  return { kind: "game.logic", id: record.id };
 }
 
 /**
@@ -60,7 +84,7 @@ export function createGameKernel(options: GameKernelOptions = {}): GameKernel {
       const wanted = new Set(ids);
       return options.modules.filter((module) => wanted.has(module.id));
     }
-    return recordsFor(ids).map(inertModule);
+    return recordsFor(ids).map(moduleFromRecord);
   }
 
   return {
@@ -79,6 +103,12 @@ export function createGameKernel(options: GameKernelOptions = {}): GameKernel {
     },
     logs() {
       return loop?.logs() ?? [];
+    },
+    mounted() {
+      return loop?.mounted() ?? [];
+    },
+    renders() {
+      return loop?.renders() ?? [];
     },
     modules() {
       return recordsFor().map((record) => ({ id: record.id, kind: record.kind }));

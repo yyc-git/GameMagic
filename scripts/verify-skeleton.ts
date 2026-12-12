@@ -17,9 +17,13 @@ const required = [
   "packages/gm-ui/tsconfig.json",
   "packages/gm-shared/package.json",
   "packages/gm-shared/tsconfig.json",
+  "packages/gm-game-protocol/package.json",
+  "packages/gm-game-protocol/tsconfig.json",
+  "packages/gm-game-protocol-page/package.json",
+  "packages/gm-game-protocol-page/tsconfig.json",
+  "packages/gm-game-protocol-logic/package.json",
+  "packages/gm-game-protocol-logic/tsconfig.json",
   "game-modules/game-ui-home/module.json",
-  "game-modules/game-ui-home/src/index.ts",
-  "game-modules/game-ui-home/webpack.config.ts",
   "platform-modules/platform-project/module.json",
   "platform-modules/platform-project/src/module.json",
   "platform-modules/platform-edit/module.json",
@@ -62,7 +66,17 @@ if (assetManifest.id !== "template.GameScaffold") {
   process.exit(1);
 }
 
-const packages = ["gm-protocol", "gm-kernel", "gm-daemon", "gm-ui", "gm-shared"];
+const packages = [
+  "gm-protocol",
+  "gm-kernel",
+  "gm-game-kernel",
+  "gm-game-protocol",
+  "gm-game-protocol-page",
+  "gm-game-protocol-logic",
+  "gm-daemon",
+  "gm-ui",
+  "gm-shared"
+];
 const badPackages = packages.filter((name) => {
   const dir = path.join(root, "packages", name);
   return (

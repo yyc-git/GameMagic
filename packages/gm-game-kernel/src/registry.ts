@@ -1,35 +1,54 @@
 import * as fs from "node:fs";
 import * as path from "node:path";
-import type { GameModule, GameModuleKind } from "./protocol";
+import type { GameModuleDefinition, GameModuleKind } from "gm-game-protocol";
 
 export interface GameModuleRecord {
   id: string;
   kind: GameModuleKind;
   dir: string;
-  definition: Record<string, unknown>;
+  definition: GameModuleDefinition;
 }
 
-const KNOWN_KINDS: readonly GameModuleKind[] = ["game.ui", "game.logic"];
+export const GAME_MODULE_KINDS: readonly GameModuleKind[] = ["game.page", "game.logic"];
 
-function isGameKind(value: unknown): value is GameModuleKind {
-  return typeof value === "string" && (KNOWN_KINDS as readonly string[]).includes(value);
+export const GAME_MODULE_KIND_UNKNOWN = "E_GAME_MODULE_KIND_UNKNOWN";
+
+export class GameModuleKindError extends Error {
+  readonly code = GAME_MODULE_KIND_UNKNOWN;
+
+  constructor(kind: unknown) {
+    super(`${GAME_MODULE_KIND_UNKNOWN}: ${String(kind)}`);
+    this.name = "GameModuleKindError";
+  }
+}
+
+export function isGameModuleKind(value: unknown): value is GameModuleKind {
+  return typeof value === "string" && (GAME_MODULE_KINDS as readonly string[]).includes(value);
+}
+
+export function assertGameModuleKind(value: unknown): GameModuleKind {
+  if (!isGameModuleKind(value)) {
+    throw new GameModuleKindError(value);
+  }
+  return value;
 }
 
 /**
  * A game module registry keyed by kind. It reads each package's `module.json`
- * only — game modules are described by data, exactly like platform modules.
+ * only: game modules are described by data, exactly like platform modules.
  */
 export class GameModuleRegistry {
-  private readonly byKind = new Map<GameModuleKind, GameModuleRecord[]>();
+  private readonly byKindMap = new Map<GameModuleKind, GameModuleRecord[]>();
 
   register(record: GameModuleRecord): void {
-    const list = this.byKind.get(record.kind) ?? [];
-    list.push(record);
-    this.byKind.set(record.kind, list);
+    const kind = assertGameModuleKind(record.kind);
+    const list = this.byKindMap.get(kind) ?? [];
+    list.push({ ...record, kind });
+    this.byKindMap.set(kind, list);
   }
 
   get(id: string): GameModuleRecord | undefined {
-    for (const list of this.byKind.values()) {
+    for (const list of this.byKindMap.values()) {
       const found = list.find((record) => record.id === id);
       if (found) {
         return found;
@@ -38,12 +57,12 @@ export class GameModuleRegistry {
     return undefined;
   }
 
-  byKinds(kind: GameModuleKind): GameModuleRecord[] {
-    return [...(this.byKind.get(kind) ?? [])];
+  byKind(kind: GameModuleKind): GameModuleRecord[] {
+    return [...(this.byKindMap.get(kind) ?? [])];
   }
 
   all(): GameModuleRecord[] {
-    return [...this.byKind.values()].flat();
+    return [...this.byKindMap.values()].flat();
   }
 }
 
@@ -59,27 +78,22 @@ export function loadGameModules(roots: string[]): GameModuleRegistry {
       if (!fs.existsSync(manifestPath)) {
         continue;
       }
-      let definition: Record<string, unknown>;
+      let definition: GameModuleDefinition;
       try {
-        definition = JSON.parse(fs.readFileSync(manifestPath, "utf8")) as Record<string, unknown>;
+        definition = JSON.parse(fs.readFileSync(manifestPath, "utf8")) as GameModuleDefinition;
       } catch {
         continue;
       }
-      if (!isGameKind(definition.kind) || typeof definition.id !== "string") {
+      if (typeof definition.id !== "string") {
         continue;
       }
       registry.register({
         id: definition.id,
-        kind: definition.kind,
+        kind: assertGameModuleKind(definition.kind),
         dir,
         definition
       });
     }
   }
   return registry;
-}
-
-/** A module instance with no behaviour beyond the lifecycle no-ops. */
-export function inertModule(record: GameModuleRecord): GameModule {
-  return { kind: record.kind, id: record.id };
 }

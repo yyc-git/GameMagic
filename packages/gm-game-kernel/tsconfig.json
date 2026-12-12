@@ -1,7 +1,12 @@
 {
   "extends": "../../tsconfig.json",
   "compilerOptions": {
-    "types": ["node", "jest"]
+    "types": ["node", "jest"],
+    "paths": {
+      "gm-game-protocol": ["../gm-game-protocol/src/index.ts"],
+      "gm-game-protocol-page": ["../gm-game-protocol-page/src/index.ts"],
+      "gm-game-protocol-logic": ["../gm-game-protocol-logic/src/index.ts"]
+    }
   },
   "include": ["src/**/*.ts", "test/**/*.ts"]
 }

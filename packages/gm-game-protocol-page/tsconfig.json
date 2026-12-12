@@ -1,0 +1,10 @@
+{
+  "extends": "../../tsconfig.json",
+  "compilerOptions": {
+    "types": ["node", "jest"],
+    "paths": {
+      "gm-game-protocol": ["../gm-game-protocol/src/index.ts"]
+    }
+  },
+  "include": ["src/**/*.ts"]
+}
