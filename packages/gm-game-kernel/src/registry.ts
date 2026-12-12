@@ -11,6 +11,16 @@ export interface GameModuleRecord {
 
 export const GAME_MODULE_KINDS: readonly GameModuleKind[] = ["game.page", "game.logic"];
 
+/**
+ * 种类 → 它必须声明的协议包（与平台侧一致：platform.edit → gm-protocol-edit）。
+ * 写错（如 game.page 引 gm-protocol）就是「协议不对应种类」，加载时就该报错，
+ * 而不是等到运行时才发现钩子对不上。
+ */
+export const GAME_MODULE_KIND_PROTOCOL: Readonly<Record<GameModuleKind, string>> = {
+  "game.page": "gm-game-protocol-page",
+  "game.logic": "gm-game-protocol-logic"
+};
+
 export const GAME_MODULE_KIND_UNKNOWN = "E_GAME_MODULE_KIND_UNKNOWN";
 
 /**
@@ -101,12 +111,28 @@ export function loadGameModules(roots: string[]): GameModuleRegistry {
       } catch (error) {
         throw new GameModuleManifestError(manifestPath, `JSON 解析失败: ${(error as Error).message}`);
       }
+      if (definition === null || typeof definition !== "object" || Array.isArray(definition)) {
+        throw new GameModuleManifestError(manifestPath, "清单必须是 JSON 对象");
+      }
       if (typeof definition.id !== "string" || definition.id.length === 0) {
         throw new GameModuleManifestError(manifestPath, "缺少字符串字段 id");
       }
+      const kind = assertGameModuleKind(definition.kind, definition.id);
+      if (typeof definition.protocol !== "string" || definition.protocol.length === 0) {
+        throw new GameModuleManifestError(
+          manifestPath,
+          `缺少字符串字段 protocol（${kind} 必须声明 ${GAME_MODULE_KIND_PROTOCOL[kind]}）`
+        );
+      }
+      if (definition.protocol !== GAME_MODULE_KIND_PROTOCOL[kind]) {
+        throw new GameModuleManifestError(
+          manifestPath,
+          `protocol "${definition.protocol}" 与种类 ${kind} 不匹配（应为 ${GAME_MODULE_KIND_PROTOCOL[kind]}）`
+        );
+      }
       registry.register({
         id: definition.id,
-        kind: assertGameModuleKind(definition.kind, definition.id),
+        kind,
         dir,
         definition
       });

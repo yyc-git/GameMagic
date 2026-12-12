@@ -28,6 +28,18 @@ Feature: 游戏模组种类
     When 加载该目录的游戏模组
     Then 抛出错误码 E_GAME_MODULE_MANIFEST_INVALID
 
+  Scenario: protocol 与 kind 不匹配必须报错
+    Given 一个 game.page 却声明了 gm-protocol 的模组目录
+    When 加载该目录的游戏模组
+    Then 抛出错误码 E_GAME_MODULE_MANIFEST_INVALID
+    And 错误信息应提到 protocol 与种类不匹配
+
+  Scenario: 清单是 JSON null 必须给出明确错误
+    Given 一个内容为 null 的 module.json
+    When 加载该目录的游戏模组
+    Then 抛出错误码 E_GAME_MODULE_MANIFEST_INVALID
+    And 错误信息应提到清单必须是 JSON 对象
+
   Scenario: game-ui-home 声明为 page 种类
     Given 读取 game-ui-home 的 module.json
     When 校验声明

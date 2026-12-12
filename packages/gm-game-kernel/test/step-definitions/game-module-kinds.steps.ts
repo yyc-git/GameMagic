@@ -172,6 +172,66 @@ defineFeature(feature, (test) => {
     });
   });
 
+  function loadFromTemp(dirName: string, manifest: string): { root: string; error?: unknown } {
+    const root = fs.mkdtempSync(path.join(os.tmpdir(), "gm-bad-manifest-"));
+    const dir = path.join(root, dirName);
+    fs.mkdirSync(dir, { recursive: true });
+    fs.writeFileSync(path.join(dir, "module.json"), manifest, "utf8");
+    let error: unknown;
+    try {
+      loadGameModules([root]);
+    } catch (caught) {
+      error = caught;
+    }
+    fs.rmSync(root, { recursive: true, force: true });
+    return { root, error };
+  }
+
+  test("protocol 与 kind 不匹配必须报错", ({ given, when, then, and }) => {
+    let loaded: { error?: unknown } = {};
+
+    given(/^一个 game\.page 却声明了 gm-protocol 的模组目录$/, () => {
+      loaded = loadFromTemp(
+        "wrong-protocol",
+        JSON.stringify({ id: "wrong-protocol", kind: "game.page", protocol: "gm-protocol" })
+      );
+    });
+
+    when(/^加载该目录的游戏模组$/, () => {
+      expect(loaded).toBeDefined();
+    });
+
+    then(/^抛出错误码 E_GAME_MODULE_MANIFEST_INVALID$/, () => {
+      expect(loaded.error).toBeInstanceOf(Error);
+      expect((loaded.error as { code?: string }).code).toBe(GAME_MODULE_MANIFEST_INVALID);
+    });
+
+    and(/^错误信息应提到 protocol 与种类不匹配$/, () => {
+      expect(String((loaded.error as Error).message)).toContain("与种类");
+    });
+  });
+
+  test("清单是 JSON null 必须给出明确错误", ({ given, when, then, and }) => {
+    let loaded: { error?: unknown } = {};
+
+    given(/^一个内容为 null 的 module\.json$/, () => {
+      loaded = loadFromTemp("null-manifest", "null");
+    });
+
+    when(/^加载该目录的游戏模组$/, () => {
+      expect(loaded).toBeDefined();
+    });
+
+    then(/^抛出错误码 E_GAME_MODULE_MANIFEST_INVALID$/, () => {
+      expect(loaded.error).toBeInstanceOf(Error);
+      expect((loaded.error as { code?: string }).code).toBe(GAME_MODULE_MANIFEST_INVALID);
+    });
+
+    and(/^错误信息应提到清单必须是 JSON 对象$/, () => {
+      expect(String((loaded.error as Error).message)).toContain("JSON 对象");
+    });
+  });
+
   test("game-ui-home 声明为 page 种类", ({ given, when, then, and }) => {
     given(/^读取 game-ui-home 的 module\.json$/, () => {
       manifest = JSON.parse(

@@ -15,6 +15,7 @@ export {
   GAME_MODULE_MANIFEST_INVALID,
   GameModuleRegistry,
   GAME_MODULE_KINDS,
+  GAME_MODULE_KIND_PROTOCOL,
   assertGameModuleKind,
   isGameModuleKind,
   loadGameModules
