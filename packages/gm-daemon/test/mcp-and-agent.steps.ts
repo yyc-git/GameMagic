@@ -8,18 +8,7 @@ import { detectAgent, MIN_HERMES_VERSION, versionAtLeast } from "../../gm-agent/
 import { startTestDaemon, type TestDaemon } from "./helpers";
 
 const feature = loadFeature(
-  path.join(
-    __dirname,
-    "..",
-    "..",
-    "..",
-    "笔记",
-    "项目文档",
-    "changes",
-    "2026-12-08-v02-arch",
-    "specs",
-    "mcp-and-agent.feature"
-  )
+  path.join(__dirname, "..", "..", "..", "specs", "mcp-and-agent.feature")
 );
 
 interface RawResponse {

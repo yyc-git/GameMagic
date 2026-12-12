@@ -3,14 +3,12 @@ import type {
   DiffFile,
   GmEvent,
   HealthResponse,
-  ModContext,
-  PlatformModuleKind,
   PlatformModulesView,
   ProjectSummary,
   StageSegment,
   TaskState
 } from "gm-protocol";
-import { makeRpcClient, RPC } from "gm-protocol";
+import { RPC } from "gm-protocol";
 import {
   AiPanel,
   AppShell,
@@ -24,12 +22,13 @@ import {
   type CapabilityProposal,
   type ModSummary
 } from "./components";
-import { defaultModuleId, ModHost, type ModStatus, type RawManifest } from "./mod-host";
+import type { ModStatus } from "./mod-host";
 import { humanizeError } from "./stage-labels";
 import {
   getProtocolVersion,
   getTask,
   health as fetchHealth,
+  invokeKind,
   listEvents,
   listProjects,
   loadSession,
@@ -106,41 +105,8 @@ export function App(): JSX.Element {
   const [pendingVersion, setPendingVersion] = useState(false);
   const [keptVersion, setKeptVersion] = useState(false);
 
-  const hostRef = useRef<ModHost | null>(null);
   const selectedRef = useRef("");
   selectedRef.current = selectedId;
-
-  function makeContext(project: { id: string; name?: string; requirement?: string }): ModContext {
-    return {
-      modId: "gm-ui",
-      protocolVersion: getProtocolVersion(),
-      project,
-      rpc: makeRpcClient((method, params) =>
-        rpc(method, (params as Record<string, unknown>) ?? {})
-      ),
-      events: {
-        list: () => listEvents(project.id),
-        subscribe: (handler) => subscribeEvents((event) => handler(event))
-      },
-      ui: {
-        mount: () => undefined,
-        toast: (message) => setNotice(message)
-      },
-      append: (type, payload = {}) =>
-        rpc(RPC.state.eventsAppend, { projectId: project.id, type, payload }) as Promise<GmEvent>,
-      log: (level, message) => {
-        if (level === "error") {
-          console.error(`[mod] ${message}`);
-        }
-      }
-    };
-  }
-
-  function moduleId(kind: PlatformModuleKind): Promise<string> {
-    return defaultModuleId(kind, () =>
-      rpc<PlatformModulesView>(RPC.sys.platformModules)
-    );
-  }
 
   async function refreshProjects(): Promise<ProjectSummary[]> {
     setProjectsLoading(true);
@@ -182,30 +148,42 @@ export function App(): JSX.Element {
     (async () => {
       try {
         await loadSession();
-        const host = new ModHost(getProtocolVersion());
-        hostRef.current = host;
-        const statuses = await host.load({
-          fetchManifests: async () => {
-            const res = await fetch("/api/mods");
-            return (await res.json()) as RawManifest[];
-          },
-          importModule: async (url) => {
-            const absolute = new URL(url, window.location.origin).href;
-            return (await import(/* @vite-ignore */ absolute)) as Record<string, unknown>;
-          }
-        });
+        // Modules are pure JSON and executed by the runtime server-side, so the
+        // UI only needs their kind/id/status for display — it never imports a
+        // module bundle.
+        const view = await rpc<PlatformModulesView>(RPC.sys.platformModules);
         if (cancelled) {
           return;
         }
-        setModStatuses(statuses);
-        for (const status of statuses) {
-          if (status.status === "loaded") {
-            await host.activate(status.id, makeContext({ id: "" }));
+        const statuses: ModStatus[] = [];
+        for (const list of Object.values(view.kinds)) {
+          for (const item of list) {
+            statuses.push({
+              id: item.id,
+              manifest: {
+                id: item.id,
+                kind: "",
+                layer: "platform",
+                version: getProtocolVersion(),
+                protocol: "gm-protocol",
+                protocolRange: "*",
+                format: "esm",
+                entry: "",
+                exports: [],
+                permissions: []
+              },
+              status: item.status === "available" ? "loaded" : "error",
+              label: item.label,
+              reasons: []
+            });
           }
         }
-        // Debug/diagnostic hook only: exposes which modules loaded/activated.
-        // Tests read it to assert host wiring; never used for runtime logic.
-        window.__GM_MOD_HOST__ = host.globals();
+        setModStatuses(statuses);
+        window.__GM_MOD_HOST__ = {
+          loaded: statuses.filter((s) => s.status === "loaded").map((s) => s.id),
+          activated: [],
+          statuses
+        };
         setHealth(await fetchHealth());
         await refreshProjects();
         setReady(true);
@@ -278,8 +256,10 @@ export function App(): JSX.Element {
       const name = projectName.trim();
       const requirement = projectDescription.trim();
       const id = slugify(name) || `project-${Date.now()}`;
-      const ctx = makeContext({ id, name, requirement });
-      await hostRef.current?.invoke(await moduleId("platform.project"), "run", ctx);
+      await invokeKind("platform.project", id, {
+        action: "run",
+        params: { name, requirement }
+      });
       setProjectName("");
       setProjectDescription("");
       await refreshProjects();
@@ -301,12 +281,7 @@ export function App(): JSX.Element {
     setError("");
     setHint("");
     try {
-      const project = projectById(id) ?? { id, name: id, createdAt: new Date().toISOString() };
-      const result = await hostRef.current?.invoke<{ url: string }>(
-        await moduleId("platform.run"),
-        "run",
-        makeContext(project)
-      );
+      const result = await invokeKind<{ url: string }>("platform.run", id, { action: "run" });
       if (result?.url) {
         setRunUrl(bust ? `${result.url}${result.url.includes("?") ? "&" : "?"}v=${Date.now()}` : result.url);
         setNotice(`运行中: ${result.url}`);
@@ -378,14 +353,13 @@ export function App(): JSX.Element {
     setPendingVersion(false);
     setKeptVersion(false);
     try {
-      const project = projectById(selectedId) ?? { id: selectedId, name: selectedId, createdAt: "" };
-      const result = await hostRef.current?.invoke<{
+      const result = await invokeKind<{
         ok: boolean;
         proposal?: CapabilityProposal;
         error?: string;
         hint?: string;
         classification?: string;
-      }>(await moduleId("platform.edit"), "run", makeContext(project), effectivePrompt);
+      }>("platform.edit", selectedId, { action: "run", params: { prompt: effectivePrompt } });
       if (result?.ok && result.proposal) {
         setProposal(result.proposal);
         setAiStatus("proposed");
@@ -417,15 +391,14 @@ export function App(): JSX.Element {
     setPendingVersion(false);
     setKeptVersion(false);
     try {
-      const project = projectById(selectedId) ?? { id: selectedId, name: selectedId, createdAt: "" };
-      const result = await hostRef.current?.invoke<{
+      const result = await invokeKind<{
         ok: boolean;
         runId?: string;
         error?: string;
         hint?: string;
         classification?: string;
         diff?: { files: DiffFile[] };
-      }>(await moduleId("platform.edit"), "applyProposal", makeContext(project), proposal);
+      }>("platform.edit", selectedId, { action: "applyProposal", params: { proposal } });
       setAiRunId(result?.runId ?? "");
       setDiffFiles(result?.diff?.files ?? []);
       if (result?.ok) {
@@ -459,12 +432,10 @@ export function App(): JSX.Element {
     setBusy(true);
     setError("");
     try {
-      const project = projectById(selectedId) ?? { id: selectedId, name: selectedId, createdAt: "" };
-      const applied = await hostRef.current?.invoke<{ ok: boolean; blockedAt?: number }>(
-        await moduleId("platform.edit"),
-        "apply",
-        makeContext(project),
-        aiRunId
+      const applied = await invokeKind<{ ok: boolean; blockedAt?: number }>(
+        "platform.edit",
+        selectedId,
+        { action: "apply", runId: aiRunId }
       );
       if (applied && applied.ok === false) {
         throw new Error(
@@ -509,8 +480,7 @@ export function App(): JSX.Element {
     }
     setBusy(true);
     try {
-      const project = projectById(selectedId) ?? { id: selectedId, name: selectedId, createdAt: "" };
-      await hostRef.current?.invoke(await moduleId("platform.edit"), "discard", makeContext(project), aiRunId);
+      await invokeKind("platform.edit", selectedId, { action: "discard", runId: aiRunId });
       setAiStatus("idle");
       setDiffFiles([]);
       setStages([]);

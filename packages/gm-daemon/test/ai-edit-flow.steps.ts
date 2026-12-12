@@ -3,26 +3,22 @@ import * as fs from "node:fs";
 import * as path from "node:path";
 import { defineFeature, loadFeature } from "jest-cucumber";
 import { normalizeTrace, RPC, type CageCheck, type RawMessage } from "gm-protocol";
-import { run as newGameRun } from "../../../platform-modules/flow-new-game/src/index";
-import { run as runGameRun } from "../../../platform-modules/flow-run-game/src/index";
-import { apply as aiEditApply, applyProposal as aiEditApplyProposal, run as aiEditRun } from "../../../platform-modules/flow-ai-edit/src/index";
+import {
+  platformEdit,
+  platformProject,
+  platformRun
+} from "../../../packages/gm-flow-runtime/src/index";
+const newGameRun = platformProject.run;
+const runGameRun = platformRun.run;
+const aiEditApply = platformEdit.apply;
+const aiEditApplyProposal = platformEdit.applyProposal;
+const aiEditRun = platformEdit.run;
 import { workApply } from "../src/work";
 import { createHermesStub, clearHermesEnv, type HermesStub } from "./hermes-stub";
 import { makeContext, startTestDaemon, type TestDaemon } from "./helpers";
 
 const feature = loadFeature(
-  path.join(
-    __dirname,
-    "..",
-    "..",
-    "..",
-    "笔记",
-    "项目文档",
-    "changes",
-    "2026-12-08-v02-arch",
-    "specs",
-    "ai-edit-flow.feature"
-  )
+  path.join(__dirname, "..", "..", "..", "specs", "ai-edit-flow.feature")
 );
 
 let api: TestDaemon;
@@ -424,7 +420,7 @@ defineFeature(feature, (test) => {
       const events = await api.rpc<any[]>(RPC.state.eventsList, { projectId: "demo" });
       expect(events.some((event) => event.type === "ai.patch.applied")).toBe(true);
     });
-    when(/^调用 flow-run-game 运行项目$/, async () => {
+    when(/^调用 platform.run 运行项目$/, async () => {
       const result = await runGameRun(makeContext(api, { id: "demo", name: "demo" }));
       jobId = result.jobId;
       const page = await fetch(result.url);
@@ -479,7 +475,7 @@ defineFeature(feature, (test) => {
       });
     });
 
-    when(/^调用 flow-ai-edit\.apply 应用$/, async () => {
+    when(/^调用 platform.edit\.apply 应用$/, async () => {
       result = await aiEditApply(makeContext(api, { id: "demo", name: "demo" }), runId);
     });
 
@@ -517,7 +513,7 @@ defineFeature(feature, (test) => {
       fs.rmSync(target, { force: true });
     });
 
-    when(/^调用 flow-ai-edit\.apply 应用$/, async () => {
+    when(/^调用 platform.edit\.apply 应用$/, async () => {
       result = await aiEditApply(makeContext(api, { id: "demo", name: "demo" }), runId);
     });
 
@@ -556,7 +552,7 @@ defineFeature(feature, (test) => {
       });
     });
 
-    when(/^调用 flow-ai-edit\.apply 只应用 "([^"]+)"$/, async (only: string) => {
+    when(/^调用 platform.edit\.apply 只应用 "([^"]+)"$/, async (only: string) => {
       result = await aiEditApply(makeContext(api, { id: "demo", name: "demo" }), runId, [only]);
     });
 
@@ -617,7 +613,7 @@ defineFeature(feature, (test) => {
       stub = createHermesStub("full");
     });
 
-    when(/^调用 flow-ai-edit 的 run 一次$/, async () => {
+    when(/^调用 platform.edit 的 run 一次$/, async () => {
       try {
         const ctx = makeContext(api, { id: "demo", name: "demo", requirement: "做一个方块跳跃游戏" });
         const matched = await aiEditRun(ctx, '在页面加一句"测试标题"');
@@ -651,7 +647,7 @@ defineFeature(feature, (test) => {
       stub = createHermesStub("full");
     });
 
-    when(/^连续调用 flow-ai-edit 的 run 两次$/, async () => {
+    when(/^连续调用 platform.edit 的 run 两次$/, async () => {
       const texts = ["第一次改进", "第二次改进"];
       for (const value of texts) {
         try {
@@ -692,7 +688,7 @@ defineFeature(feature, (test) => {
       stub = createHermesStub("no_session");
     });
 
-    when(/^调用 flow-ai-edit 的 run 且 hermes 判断为失败$/, async () => {
+    when(/^调用 platform.edit 的 run 且 hermes 判断为失败$/, async () => {
       const result = await api.rpc<any>(RPC.hermes.run, {
         projectId: "demo",
         prompt: "改一下标题",

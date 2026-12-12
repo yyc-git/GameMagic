@@ -6,18 +6,7 @@ import { defineFeature, loadFeature } from "jest-cucumber";
 import { AiPanel, NewProjectPanel, RunPreview } from "../src/components";
 
 const feature = loadFeature(
-  path.join(
-    __dirname,
-    "..",
-    "..",
-    "..",
-    "笔记",
-    "项目文档",
-    "changes",
-    "2026-12-08-v02-arch",
-    "specs",
-    "v02b-step4-ui.feature"
-  )
+  path.join(__dirname, "..", "..", "..", "specs", "v02b-step4-ui.feature")
 );
 
 const SRC_DIR = path.join(__dirname, "..", "src");

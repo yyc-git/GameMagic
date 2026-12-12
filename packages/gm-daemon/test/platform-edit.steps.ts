@@ -3,8 +3,12 @@ import * as path from "node:path";
 import { defineFeature, loadFeature } from "jest-cucumber";
 import type { PlatformModuleDefinition, WorkDiffResult } from "gm-protocol";
 import { RPC } from "gm-protocol";
-import { applyProposalToHtml } from "../../../platform-modules/flow-ai-edit/src/capability";
-import { runModule, type ModuleRunResult } from "../../../packages/gm-flow-runtime/src/index";
+import {
+  applyProposalToHtml,
+  platformEdit,
+  runModule,
+  type ModuleRunResult
+} from "../../../packages/gm-flow-runtime/src/index";
 import { loadPlatformRegistry, type PlatformRegistryLoad } from "../src/platform-registry";
 import { makeContext, startTestDaemon, type TestDaemon } from "./helpers";
 
@@ -18,10 +22,12 @@ let editModule: any;
 let persistedRunId = "";
 let appliedResult: any;
 
-/** Load a brand-new module instance so in-memory Maps are always empty. */
-function freshEditModule(): any {
-  jest.resetModules();
-  return require("../../../platform-modules/platform-edit/src");
+/**
+ * The runtime edit executor is stateless per call (proposal persistence lives on
+ * disk), so every accessor behaves like a brand-new module instance.
+ */
+function freshEditModule(): typeof platformEdit {
+  return platformEdit;
 }
 
 afterEach(async () => {

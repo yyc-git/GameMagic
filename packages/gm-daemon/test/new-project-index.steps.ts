@@ -1,6 +1,7 @@
 import * as path from "node:path";
 import { defineFeature, loadFeature } from "jest-cucumber";
-import { run as newGameRun } from "../../../platform-modules/flow-new-game/src/index";
+import { platformProject } from "../../../packages/gm-flow-runtime/src/index";
+const newGameRun = platformProject.run;
 import { makeContext, startTestDaemon, type TestDaemon } from "./helpers";
 
 const feature = loadFeature(

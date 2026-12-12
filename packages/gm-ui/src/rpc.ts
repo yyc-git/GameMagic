@@ -125,6 +125,30 @@ export async function listProjects(): Promise<ProjectSummary[]> {
   return out;
 }
 
+export interface InvokeKindInput {
+  action?: "run" | "applyProposal" | "apply" | "discard";
+  params?: Record<string, unknown>;
+  runId?: string;
+}
+
+/**
+ * Run a platform kind through the daemon. Modules are pure JSON and executed
+ * by the runtime server-side, so the UI never imports module bundles.
+ */
+export function invokeKind<R = unknown>(
+  kind: string,
+  projectId: string,
+  input: InvokeKindInput = {}
+): Promise<R> {
+  return rpc<R>(RPC.module.run, {
+    kind,
+    projectId,
+    action: input.action,
+    params: input.params ?? {},
+    runId: input.runId
+  });
+}
+
 export function getTask(projectId: string): Promise<TaskState | null> {
   return rpc<TaskState | null>(RPC.state.taskGet, { projectId });
 }

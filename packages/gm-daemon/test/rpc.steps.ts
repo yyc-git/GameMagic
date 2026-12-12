@@ -9,18 +9,7 @@ import { createApp } from "../src/server";
 import { ensureToken } from "../src/token";
 
 const feature = loadFeature(
-  path.join(
-    __dirname,
-    "..",
-    "..",
-    "..",
-    "笔记",
-    "项目文档",
-    "changes",
-    "2026-12-08-v02-arch",
-    "specs",
-    "rpc-primitives.feature"
-  )
+  path.join(__dirname, "..", "..", "..", "specs", "rpc-primitives.feature")
 );
 
 interface RpcResult {

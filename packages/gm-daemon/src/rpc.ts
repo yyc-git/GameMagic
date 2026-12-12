@@ -1,8 +1,9 @@
 import * as fs from "node:fs";
 import type { IncomingMessage, ServerResponse } from "node:http";
 import * as path from "node:path";
-import type { ErrorCode, Health, PathRef, TaskState } from "gm-protocol";
-import { GM_PROTOCOL_VERSION, RPC, RPC_METHODS } from "gm-protocol";
+import type { ErrorCode, Health, ModContext, PathRef, TaskState } from "gm-protocol";
+import { GM_PROTOCOL_VERSION, makeRpcClient, RPC, RPC_METHODS } from "gm-protocol";
+import { runKind, type KindInput } from "../../gm-flow-runtime/src/index";
 import {
   advance as kernelAdvance,
   listCheckpoints,
@@ -20,7 +21,7 @@ import { identifyToken, readTokenHeader, type TokenPrincipal } from "./token";
 import { resolveRef } from "./paths";
 import { procExec, procKill, procLogs, procPoll, procSpawn } from "./proc";
 import { workCreate, workDiff, workDiscard, workList } from "./work";
-import { emitEvent, storeFor } from "./core";
+import { emitEvent, listProjects, storeFor } from "./core";
 import { hermesMessages, hermesRun, hermesSessions, hermesStatus } from "./hermes";
 import { resolveTcbEntry, tcbEnsure, tcbStatus } from "./tcb";
 import { detectAgent, provisionDescriptor } from "../../gm-agent/src/index";
@@ -363,6 +364,48 @@ function stateEventsList(params: any): unknown {
   return readEvents(storeFor(params.projectId));
 }
 
+// module.*
+
+/**
+ * Runtime-executed module invocation. Modules are pure JSON; the daemon runs
+ * the kind executor and backs the module's RPC client with the in-process
+ * dispatcher (never a loopback HTTP call).
+ */
+async function moduleRun(params: any): Promise<unknown> {
+  const projectId = requireString(params.projectId, "projectId");
+  if (typeof params.kind !== "string") {
+    fail("E_BAD_REQUEST", "参数 kind 必须是字符串");
+  }
+  const project = listProjects().find((item) => item.id === projectId);
+  const rpcClient = makeRpcClient(<R = unknown>(method: string, rpcParams?: unknown) =>
+    dispatch(method, (rpcParams as Record<string, unknown>) ?? {}, "ui") as Promise<R>
+  );
+  const ctx: ModContext = {
+    modId: "gm-daemon",
+    protocolVersion: GM_PROTOCOL_VERSION,
+    project: {
+      id: projectId,
+      name: project?.name ?? projectId,
+      requirement: project?.requirement
+    },
+    rpc: rpcClient,
+    events: {
+      list: () => dispatch(RPC.state.eventsList, { projectId }, "ui") as Promise<never>,
+      subscribe: () => () => undefined
+    },
+    ui: { mount: () => undefined, toast: () => undefined },
+    append: (type, payload = {}) =>
+      dispatch(RPC.state.eventsAppend, { projectId, type, payload }, "ui") as Promise<never>,
+    log: () => undefined
+  };
+  const input: KindInput = {
+    action: params.action,
+    params: params.params ?? {},
+    runId: params.runId
+  };
+  return runKind(params.kind, ctx, input);
+}
+
 // sys.*
 
 function sysPlatformModules(): unknown {
@@ -554,6 +597,8 @@ export async function dispatch(
       return provisionDescriptor();
     case RPC.sys.platformModules:
       return sysPlatformModules();
+    case RPC.module.run:
+      return moduleRun(params);
     case RPC.sys.describe:
       return { protocolVersion: GM_PROTOCOL_VERSION, methods: [...RPC_METHODS] };
     default:

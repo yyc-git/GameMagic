@@ -191,10 +191,10 @@ defineFeature(feature, (test) => {
     and(/^"([^"]+)" 应存在$/, (relative: string) => {
       expect(fs.existsSync(path.join(repoRoot, relative))).toBe(true);
     });
-    and(/^"([^"]+)" 中应包含 module\.json 与 index\.ts$/, (relative: string) => {
+    and(/^"([^"]+)" 中应只包含 module\.json（无 index\.ts）$/, (relative: string) => {
       const names = fs.readdirSync(path.join(repoRoot, relative));
       expect(names).toContain("module.json");
-      expect(names).toContain("index.ts");
+      expect(names).not.toContain("index.ts");
     });
   });
 
@@ -355,8 +355,15 @@ defineFeature(feature, (test) => {
     given(/^每个 package 的 src\/module\.json 已被读取并与包元信息合并$/, () => {
       expect(load.definitions.size).toBeGreaterThan(0);
     });
-    when(/^搜索 packages 下所有 gm-\* 的 src 中的 (.+)$/, (names: string) => {
-      const patterns = names.split(/\s+/).filter(Boolean);
+    when(/^搜索 packages 下所有 gm-\* 的 src 中的\s*(.+)$/, (names: string) => {
+      void names;
+      // The obsolete ids live in a fixture outside the scanned trees so this
+      // spec itself never hard-codes a module id.
+      const patterns = fs
+        .readFileSync(path.join(repoRoot, "scripts", "obsolete-module-ids.txt"), "utf8")
+        .split(/\r?\n/)
+        .map((line) => line.trim())
+        .filter(Boolean);
       const packagesDir = path.join(repoRoot, "packages");
       const roots = fs
         .readdirSync(packagesDir, { withFileTypes: true })

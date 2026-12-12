@@ -319,15 +319,15 @@ async function runRuntime(baseline) {
 
 async function runLegacy(baseline) {
   // SELF-PROOF: record exactly which module + exported function we invoke.
-  const legacy = await import("../platform-modules/flow-ai-edit/src/index.ts");
+  // The legacy implementation was the `flow-ai-edit` module. It is frozen into
+  // a fixture so the parity proof keeps comparing runtime against the exact
+  // pre-merge behaviour even after the module is deleted.
+  const legacy = await import("./fixtures/legacy-flow-ai-edit/index.ts");
   const trace = {
-    module: "platform-modules/flow-ai-edit/src/index.ts",
-    functions: [
-      "run (flow-ai-edit/src/index.ts:57)",
-      "applyProposal (flow-ai-edit/src/index.ts:85)"
-    ],
+    module: "scripts/fixtures/legacy-flow-ai-edit/index.ts",
+    functions: ["run (legacy index.ts)", "applyProposal (legacy index.ts)"],
     ops: [],
-    rulesSource: "platform-modules/flow-ai-edit/capability-rules.json"
+    rulesSource: "scripts/fixtures/legacy-flow-ai-edit/capability-rules.json"
   };
 
   const fake = makeFakeDaemon(baseline);

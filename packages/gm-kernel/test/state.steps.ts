@@ -17,18 +17,7 @@ import { listProjects } from "../../gm-daemon/src/core";
 import type { Store, TaskState } from "../src/types";
 
 const feature = loadFeature(
-  path.join(
-    __dirname,
-    "..",
-    "..",
-    "..",
-    "笔记",
-    "项目文档",
-    "changes",
-    "2026-12-08-v02-arch",
-    "specs",
-    "undo-redo.feature"
-  )
+  path.join(__dirname, "..", "..", "..", "specs", "undo-redo.feature")
 );
 
 const PROJECT_ID = "demo";

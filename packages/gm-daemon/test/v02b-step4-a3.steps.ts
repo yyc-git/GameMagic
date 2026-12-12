@@ -2,28 +2,20 @@ import * as fs from "node:fs";
 import * as path from "node:path";
 import { defineFeature, loadFeature } from "jest-cucumber";
 import { RPC, type CageCheck } from "gm-protocol";
-import { run as newGameRun } from "../../../platform-modules/flow-new-game/src/index";
-import { run as runGameRun } from "../../../platform-modules/flow-run-game/src/index";
 import {
-  applyProposal as aiEditApplyProposal,
-  run as aiEditRun
-} from "../../../platform-modules/flow-ai-edit/src/index";
+  platformEdit,
+  platformProject,
+  platformRun
+} from "../../../packages/gm-flow-runtime/src/index";
+const newGameRun = platformProject.run;
+const runGameRun = platformRun.run;
+const aiEditApplyProposal = platformEdit.applyProposal;
+const aiEditRun = platformEdit.run;
 import { workApply } from "../src/work";
 import { makeContext, startTestDaemon, type TestDaemon } from "./helpers";
 
 const feature = loadFeature(
-  path.join(
-    __dirname,
-    "..",
-    "..",
-    "..",
-    "笔记",
-    "项目文档",
-    "changes",
-    "2026-12-08-v02-arch",
-    "specs",
-    "v02b-step4-a3.feature"
-  )
+  path.join(__dirname, "..", "..", "..", "specs", "v02b-step4-a3.feature")
 );
 
 jest.setTimeout(180000);

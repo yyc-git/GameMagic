@@ -1,11 +1,21 @@
-import rawRules from "../../../platform-modules/flow-ai-edit/capability-rules.json";
+import * as fs from "node:fs";
+import * as path from "node:path";
 import {
   buildProposal,
   matchCapability,
   type CapabilityRules
-} from "../../../platform-modules/flow-ai-edit/src/capability";
+} from "../../../packages/gm-flow-runtime/src/ops/capability";
 
-const rules = rawRules as CapabilityRules;
+// The capability rules now live inside the platform-edit module definition.
+const repoRoot = path.resolve(__dirname, "../../..");
+const sourceModule = JSON.parse(
+  fs.readFileSync(
+    path.join(repoRoot, "platform-modules", "platform-edit", "src", "module.json"),
+    "utf8"
+  )
+) as { steps: { id: string; params?: { rules?: CapabilityRules } }[] };
+const rules = sourceModule.steps.find((step) => step.id === "capability-match")!
+  .params!.rules as CapabilityRules;
 
 describe("capability matcher", () => {
   test("命中 a：在页面加一句带引号的文字", () => {

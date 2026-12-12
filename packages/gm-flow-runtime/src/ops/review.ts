@@ -404,7 +404,13 @@ async function applyThroughCage(
     });
     files.push({ path: file.path, content: read.content });
   }
-  const scope = diff.files.map((file) => file.path);
+  // A caller (e.g. the production apply path) may declare a narrower scope than
+  // the full diff. When it does, gate #2 must still see every diff entry so an
+  // out-of-scope change is blocked rather than silently applied.
+  const declaredScope = Array.isArray(input.state.scope)
+    ? (input.state.scope as string[])
+    : undefined;
+  const scope = declaredScope ?? diff.files.map((file) => file.path);
   const spec: CageSpec = {
     scope,
     mechanismPaths: [],
@@ -434,6 +440,9 @@ const reviewRegress: OpHandler = async (input): Promise<OpResult> => {
       runId
     }));
   const result = await applyThroughCage(input, runId, diff);
+  // Surface the seven-gate result whether it passed or not, so a successful
+  // apply can report exactly which checks ran.
+  input.state.checks = result.checks;
   if (!result.ok) {
     return reviewFail(input, "E_REVIEW_REGRESS_FAILED", "复审回归未通过", {
       blockedAt: result.blockedAt,

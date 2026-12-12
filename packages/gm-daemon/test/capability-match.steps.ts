@@ -1,8 +1,9 @@
 import * as fs from "node:fs";
 import * as path from "node:path";
 import { defineFeature, loadFeature } from "jest-cucumber";
-import { run as newGameRun } from "../../../platform-modules/flow-new-game/src/index";
-import { run as aiEditRun } from "../../../platform-modules/flow-ai-edit/src/index";
+import { platformEdit, platformProject } from "../../../packages/gm-flow-runtime/src/index";
+const newGameRun = platformProject.run;
+const aiEditRun = platformEdit.run;
 import { makeContext, startTestDaemon, type TestDaemon } from "./helpers";
 
 const feature = loadFeature(
@@ -34,7 +35,7 @@ defineFeature(feature, (test) => {
       await newGameRun(makeContext(api, { id, name: id, requirement: "x" }));
     });
 
-    when(/^通过 flow-ai-edit 输入 "([^"]+)"$/, async (prompt: string) => {
+    when(/^通过 platform.edit 输入 "([^"]+)"$/, async (prompt: string) => {
       result = await aiEditRun(ctx(), prompt);
     });
 
@@ -58,7 +59,7 @@ defineFeature(feature, (test) => {
       await newGameRun(makeContext(api, { id, name: id, requirement: "x" }));
     });
 
-    when(/^通过 flow-ai-edit 输入 "([^"]+)"$/, async (prompt: string) => {
+    when(/^通过 platform.edit 输入 "([^"]+)"$/, async (prompt: string) => {
       result = await aiEditRun(ctx(), prompt);
     });
 

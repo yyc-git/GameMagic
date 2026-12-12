@@ -1,4 +1,4 @@
-﻿import * as fs from "node:fs";
+import * as fs from "node:fs";
 import * as path from "node:path";
 import { useState } from "react";
 import { fireEvent, render, screen } from "@testing-library/react";
@@ -18,18 +18,7 @@ import {
 } from "../src/components";
 
 const feature = loadFeature(
-  path.join(
-    __dirname,
-    "..",
-    "..",
-    "..",
-    "笔记",
-    "项目文档",
-    "changes",
-    "2026-12-08-v02-arch",
-    "specs",
-    "ui-states.feature"
-  )
+  path.join(__dirname, "..", "..", "..", "specs", "ui-states.feature")
 );
 
 function stage(overrides: Partial<StageSegment>): StageSegment {

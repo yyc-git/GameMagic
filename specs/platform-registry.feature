@@ -30,7 +30,7 @@ Feature: 平台模组注册表只认种类
     And "platform-modules/platform-edit/src/module.json" 应存在
     And "platform-modules/platform-run/module.json" 应存在
     And "platform-modules/platform-run/src/module.json" 应存在
-    And "platform-modules/platform-project/src" 中应包含 module.json 与 index.ts
+    And "platform-modules/platform-project/src" 中应只包含 module.json（无 index.ts）
 
   Scenario: 同种类多实现时按 priority 选择
     Given 存在两个 enabled 的 "platform.run" 模组，priority 分别为 100 和 10
@@ -57,7 +57,7 @@ Feature: 平台模组注册表只认种类
     And 不需要修改任何集中式模组配置文件
 
   Scenario: 源码中不出现具体模组 id
-    When 搜索 packages 下所有 gm-* 的 src 中的 flow-ai-edit flow-new-game flow-run-game
+    When 搜索 packages 下所有 gm-* 的 src 中的已废弃模组 id
     Then 搜索结果应为空
 
   Scenario: RPC 暴露平台模组视图

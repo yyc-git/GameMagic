@@ -88,17 +88,34 @@ async function main(): Promise<void> {
   }
   const pageToken = tokenMatch[1];
 
+  // Modules are pure JSON now: they are discoverable and their definitions are
+  // available through sys.platformModules, but there is no code bundle to serve.
   const mods = (await fetch(base + "/api/mods").then((res) => res.json())) as {
     id: string;
-    entryUrl: string;
   }[];
-  const newGame = mods.find((mod) => mod.id === "flow-new-game");
-  if (!newGame) {
-    fail("/api/mods does not expose flow-new-game");
+  const project = mods.find((mod) => mod.id === "platform-project");
+  if (!project) {
+    fail("/api/mods does not expose platform-project");
   }
-  const bundle = await fetch(base + newGame.entryUrl);
-  if (!bundle.ok) {
-    fail(`module bundle ${newGame.entryUrl} not served`);
+  const view = (await fetch(base + "/api/rpc", {
+    method: "POST",
+    headers: { "Content-Type": "application/json", "X-GM-Token": pageToken },
+    body: JSON.stringify({
+      v: 1,
+      id: "e2e-mod",
+      modId: "test",
+      method: "sys.platformModules",
+      params: {}
+    })
+  }).then((res) => res.json())) as {
+    ok: boolean;
+    result?: { kinds: Record<string, { id: string; status: string }[]> };
+  };
+  const available = view.result?.kinds["platform.project"]?.find(
+    (item) => item.id === "platform-project"
+  );
+  if (!view.ok || available?.status !== "available") {
+    fail("sys.platformModules does not report platform-project available");
   }
   const rpc = await fetch(base + "/api/rpc", {
     method: "POST",
@@ -108,7 +125,9 @@ async function main(): Promise<void> {
   if (!rpc.ok) {
     fail("RPC sys.health failed");
   }
-  console.log("PASS e2e: UI shell (injected token), /api/mods, module bundle, RPC sys.health");
+  console.log(
+    "PASS e2e: UI shell (injected token), /api/mods, sys.platformModules, RPC sys.health"
+  );
 }
 
 main()

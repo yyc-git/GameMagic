@@ -1,7 +1,7 @@
 import type { ErrorCode } from "./errors";
 import type { GmEventType } from "./events";
 import type { RawMessage } from "./trace";
-import type { CageCheck, CageSpec, Patch } from "./patch";
+import type { CageCheck, CageSpec, Patch } from "gm-protocol-edit";
 
 export const RPC = {
   fs: {
@@ -57,6 +57,9 @@ export const RPC = {
     describe: "sys.describe",
     agentProvision: "sys.agent.provision",
     platformModules: "sys.platformModules"
+  },
+  module: {
+    run: "module.run"
   }
 } as const;
 
@@ -100,7 +103,8 @@ export const RPC_METHODS: readonly string[] = [
   RPC.sys.health,
   RPC.sys.describe,
   RPC.sys.agentProvision,
-  RPC.sys.platformModules
+  RPC.sys.platformModules,
+  RPC.module.run
 ];
 
 export type RpcMethod = (typeof RPC_METHODS)[number];
@@ -220,11 +224,6 @@ export interface Health {
 }
 
 export type HealthResponse = Health;
-
-export interface RunResult {
-  url: string;
-  pid?: number;
-}
 
 // fs.*
 
@@ -521,6 +520,16 @@ export interface AuthTcbEnsureResult {
   method: "existing" | "apikey" | "none";
   hint?: string;
   entry?: string;
+}
+
+// module.*
+
+export interface ModuleRunParams {
+  kind: string;
+  projectId: string;
+  action?: "run" | "applyProposal" | "apply" | "discard";
+  params?: Record<string, unknown>;
+  runId?: string;
 }
 
 // sys.*

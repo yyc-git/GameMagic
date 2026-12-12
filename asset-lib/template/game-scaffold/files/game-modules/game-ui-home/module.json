@@ -1,13 +1,13 @@
 {
   "id": "game-ui-home",
-  "kind": "game-ui",
+  "kind": "game.ui",
   "layer": "game",
   "version": "0.2.0",
   "protocol": "gm-protocol",
   "protocolRange": "^0.2.0",
   "format": "esm",
   "entry": "./dist/static/js/main.js",
-  "exports": ["activate", "deactivate", "render"],
+  "exports": ["init", "update", "render", "activate", "deactivate"],
   "permissions": ["sys.*"],
   "params": {
     "page": "home",

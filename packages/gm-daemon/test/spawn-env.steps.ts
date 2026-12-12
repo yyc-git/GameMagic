@@ -5,18 +5,7 @@ import { sanitizeChildEnv } from "../src/env";
 import { procExec } from "../src/proc";
 
 const feature = loadFeature(
-  path.join(
-    __dirname,
-    "..",
-    "..",
-    "..",
-    "笔记",
-    "项目文档",
-    "changes",
-    "2026-12-08-v02-arch",
-    "specs",
-    "spawn-env.feature"
-  )
+  path.join(__dirname, "..", "..", "..", "specs", "spawn-env.feature")
 );
 
 const SECRET = "BDD_SECRET_SENTINEL";

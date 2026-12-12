@@ -153,8 +153,11 @@ function validate(
       reasons: [`协议不兼容: ${GM_PROTOCOL_VERSION} 不满足 ${definition.protocolRange}`]
     };
   }
-  if (!definition.entry || !fs.existsSync(path.resolve(dir, definition.entry))) {
-    return { status: "unavailable", reasons: [`入口不存在: ${definition.entry}`] };
+  // Modules are pure JSON: availability depends on a valid definition (kind +
+  // every step op present in the runtime op table), never on a build artifact.
+  const sourceFile = path.join(dir, "src", "module.json");
+  if (!fs.existsSync(sourceFile)) {
+    return { status: "unavailable", reasons: [`模组定义缺失: src/module.json`] };
   }
   return { status: "available", reasons: [] };
 }

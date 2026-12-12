@@ -1,12 +1,11 @@
 import * as fs from "node:fs";
 import * as path from "node:path";
 import { defineFeature, loadFeature } from "jest-cucumber";
-import { run as newGameRun } from "../../../platform-modules/flow-new-game/src/index";
-import {
-  apply as aiEditApply,
-  applyProposal as aiEditApplyProposal,
-  run as aiEditRun
-} from "../../../platform-modules/flow-ai-edit/src/index";
+import { platformEdit, platformProject } from "../../../packages/gm-flow-runtime/src/index";
+const newGameRun = platformProject.run;
+const aiEditApply = platformEdit.apply;
+const aiEditApplyProposal = platformEdit.applyProposal;
+const aiEditRun = platformEdit.run;
 import { makeContext, startTestDaemon, type TestDaemon } from "./helpers";
 
 const feature = loadFeature(path.join(__dirname, "..", "..", "..", "specs", "apply-proposal.feature"));
