@@ -37,6 +37,7 @@ node e2e-runner.cjs scenarios/general/s3-comments.json --env local
 node e2e-runner.cjs scenarios/general/s4-search.json --env local
 node e2e-runner.cjs scenarios/general/s5-tag-filter.json --env local
 node e2e-runner.cjs scenarios/general/s6-toolbar-upload-image.json --env local
+node e2e-runner.cjs scenarios/general/s7-markdown-strikethrough.json --env local
 ```
 
 每个场景输出 `=== Test Result ===` 与 `Result: PASSED/FAILED`，全部 PASSED 才算通过。
@@ -98,6 +99,7 @@ node check-run-bundle.cjs __runs__/<runId>
 | `s4-search` | 搜索 |
 | `s5-tag-filter` | 标签筛选 |
 | `s6-toolbar-upload-image` | 工具栏图片上传 → markdown `![image](url)` 插入（含新积木 `uploadFile`） |
+| `s7-markdown-strikethrough` | 跨行 `~~删除线~~` 渲染为单个 `<del>` 且保持一个段落 |
 
 > ⚠️ **s2-bug-subproject 已知陈旧**：该场景断言 `.forum-editor-subproject-select`，但论坛功能已移除 bug 帖子的 subProject 字段（commit `99a49ebfc`，2026-07-28），场景创建于 2026-07-19 未同步更新。跑该场景会 FAILED，与图片粘贴功能无关，属场景脚本陈旧，需更新场景后修复。
 

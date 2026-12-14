@@ -2,7 +2,6 @@ import React, { useState, useEffect, useCallback, useRef } from 'react';
 import { useParams, useNavigate, useSearchParams, useLocation } from 'react-router-dom';
 import { Button, Tag, Popconfirm, Spin, Modal, Input, Select } from 'antd';
 import { EditOutlined, DeleteOutlined, EyeOutlined, MessageOutlined, PushpinOutlined, StarOutlined, StarFilled, BugOutlined, QuestionCircleOutlined, CheckCircleOutlined, ClockCircleOutlined, MinusCircleOutlined, LikeOutlined, ArrowLeftOutlined, ShareAltOutlined, BellOutlined, BellFilled } from '@ant-design/icons';
-import { XMarkdown } from '@ant-design/x-markdown';
 import { useAppSelector, useAppDispatch } from '../store/hooks';
 import { markAsReadByPost } from '../store/notificationSlice';
 import { useMessage } from '../hooks/useAntdStatic';
@@ -16,8 +15,9 @@ import type { ForumPost, ForumComment, QaStatus, SuggestionStatus, HelpStatus, P
 import { useForumI18n, t, ForumLanguageKey } from '../i18n/useForumI18n';
 import { isAdmin, getAdminDisplayName } from '../constants';
 import { AdminIcon } from '../components/common/AdminIcon';
+import { MarkdownView } from '../components/common/MarkdownView';
 import { sanitizeHtml } from '../utils/sanitizeHtml';
-import { selectLocalized, repairTranslatedMarkdown } from '../utils/bilingual';
+import { selectLocalized } from '../utils/bilingual';
 import { getTranslatedUsername } from '../utils/userDisplay';
 import { getPriorityColor, getPriorityLabel } from '../utils/priority';
 import { DISCUSSION_TAG_NAME, resolveDiscussionStatus } from '../utils/discussionStatus';
@@ -537,7 +537,7 @@ export function PostDetailPage() {
                             dangerouslySetInnerHTML={{ __html: sanitizeHtml(selectLocalized(post, currentLang, 'content')) }}
                         />
                     ) : (
-                        <XMarkdown>{repairTranslatedMarkdown(selectLocalized(post, currentLang, 'content'))}</XMarkdown>
+                        <MarkdownView content={selectLocalized(post, currentLang, 'content')} />
                     )}
                 </section>
 

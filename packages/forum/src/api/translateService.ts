@@ -381,7 +381,7 @@ export interface AutoTranslateResult {
  * 对于英文原文，contentEn 储存的是中文翻译结果。
  *
  * @param title   标题
- * @param content 内容（需已按页面要求规范化处理）
+ * @param content 内容（原文，不再做换行规范化）
  */
 export async function autoTranslate(
     title: string,

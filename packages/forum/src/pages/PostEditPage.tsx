@@ -124,15 +124,12 @@ export function PostEditPage() {
             return;
         }
 
-        // A5: 与 PostNewPage 一致的规范化处理
-        const normalizedContent = content.trim()
-            .replace(/\n/g, '\n\n')
-            .replace(/\n{3,}/g, '\n\n');
+        const trimmedContent = content.trim();
 
         setSubmitting(true);
         try {
             // B3: 自动翻译（detectLanguage 独立于翻译服务）
-            const translation = await autoTranslate(title.trim(), normalizedContent).catch(() => undefined);
+            const translation = await autoTranslate(title.trim(), trimmedContent).catch(() => undefined);
 
             // B1: 优先使用手动编辑值，否则使用自动翻译结果
             const deleteFields: string[] = [];
@@ -163,7 +160,7 @@ export function PostEditPage() {
 
             await ForumService.updatePost(postId!, {
                 title: title.trim(),
-                content: normalizedContent,
+                content: trimmedContent,
                 tagId: selectedTagId,
                 bugStatus,
                 qaStatus,

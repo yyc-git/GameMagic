@@ -1,15 +1,15 @@
 import React, { useState, useEffect } from 'react';
 import { Button, Popconfirm } from 'antd';
 import { DeleteOutlined, UserOutlined } from '@ant-design/icons';
-import { XMarkdown } from '@ant-design/x-markdown';
 import type { ForumComment, ForumPost } from '../../types';
 import { useAppSelector } from '../../store/hooks';
 import { timeAgo } from '../../utils/time';
 import { useForumI18n, t, ForumLanguageKey } from '../../i18n/useForumI18n';
 import { isAdmin, getAdminDisplayName } from '../../constants';
 import { AdminIcon } from '../common/AdminIcon';
+import { MarkdownView } from '../common/MarkdownView';
 import { sanitizeHtml } from '../../utils/sanitizeHtml';
-import { selectLocalized, repairTranslatedMarkdown } from '../../utils/bilingual';
+import { selectLocalized } from '../../utils/bilingual';
 import { getTranslatedUsername } from '../../utils/userDisplay';
 import './CommentItem.scss';
 
@@ -65,7 +65,7 @@ export function CommentItem({ comment, replies, onReply, onDelete }: CommentItem
                 />
             );
         }
-        return <XMarkdown>{repairTranslatedMarkdown(displayContent)}</XMarkdown>;
+        return <MarkdownView content={displayContent} />;
     };
 
     return (

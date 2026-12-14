@@ -1,0 +1,47 @@
+[
+  {
+    "check": "BDD 5 场景（保存不改写/单换行同段落+br/跨行删除线/作者空行仍分段/预览同口径）",
+    "path": "../../../packages/forum/test/integration/forum-markdown-newline/forum-markdown-newline.feature",
+    "verdict": "pass"
+  },
+  {
+    "check": "真链 steps：PostEditPage 保存 → updatePost 实参 → PostDetailPage 渲染（只 mock forumService/translateService 外部 I/O）",
+    "path": "../../../packages/forum/test/integration/forum-markdown-newline/forum-markdown-newline.steps.tsx",
+    "verdict": "pass"
+  },
+  {
+    "check": "s1 恢复态 E2E 绿（paras:1 brs:2，真实浏览器）",
+    "path": "../../../packages/forum/test/e2e/__runs__/20261214-060844-160-s1-markdown-linebreaks-f83c7c/meta.json",
+    "verdict": "pass"
+  },
+  {
+    "check": "s1 断开 breaks:true 的变异轮（判据可证伪：brs:0 FAILED）",
+    "path": "../../../packages/forum/test/e2e/__runs__/20261214-060727-716-s1-markdown-linebreaks-adcb59/meta.json",
+    "verdict": "pass"
+  },
+  {
+    "check": "s7 跨行删除线 E2E 绿（dels:1 paras:1 brs:1）",
+    "path": "../../../packages/forum/test/e2e/__runs__/20261214-060542-124-s7-markdown-strikethroug-117711/meta.json",
+    "verdict": "pass"
+  },
+  {
+    "check": "方案文档：根因/逐条改动/资源族枚举/变异结果/tsc/单测",
+    "path": "../../../笔记/项目文档/changes/2026-12-14-forum-markdown-newline/solution.md",
+    "verdict": "pass"
+  },
+  {
+    "check": "C1 首审报告：通过无阻塞（3 条建议全修）",
+    "path": "../../../笔记/项目文档/changes/2026-12-14-forum-markdown-newline/report-c1.md",
+    "verdict": "pass"
+  },
+  {
+    "check": "C1-r2 复审报告：通过无阻塞（1 条 🟡 已修）",
+    "path": "../../../笔记/项目文档/changes/2026-12-14-forum-markdown-newline/report-c1r2.md",
+    "verdict": "pass"
+  },
+  {
+    "check": "单一渲染源组件（模块级 gfm+breaks，三处渲染点共用）",
+    "path": "../../../packages/forum/src/components/common/MarkdownView.tsx",
+    "verdict": "pass"
+  }
+]

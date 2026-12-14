@@ -66,10 +66,7 @@ export function PostNewPage() {
             return;
         }
 
-        // Normalize line breaks: single \n → \n\n (paragraph breaks)
-        const normalizedContent = content.trim()
-            .replace(/\n/g, '\n\n')
-            .replace(/\n{3,}/g, '\n\n');
+        const trimmedContent = content.trim();
 
         const selectedTag = tags.find((t) => t._id === selectedTagId);
         const isBug = selectedTag?.name === 'bug';
@@ -80,11 +77,11 @@ export function PostNewPage() {
         setSubmitting(true);
         try {
             // 自动翻译（B3: detectLanguage 独立于翻译服务，失败不阻塞发帖）
-            const translation = await autoTranslate(title.trim(), normalizedContent).catch(() => undefined);
+            const translation = await autoTranslate(title.trim(), trimmedContent).catch(() => undefined);
 
             const post = await ForumService.createPost({
                 title: title.trim(),
-                content: normalizedContent,
+                content: trimmedContent,
                 tagId: selectedTagId,
                 bugStatus: bugStatus,
                 qaStatus: qaStatus,

@@ -1,0 +1,19 @@
+{
+  "name": "S7: Markdown strikethrough spanning lines renders",
+  "description": "admin 注入登录态 → 发帖内容含跨行删除线 → 详情页渲染单个 <del>、1 个 <br>，且仍为一个段落",
+  "blocks": [
+    { "type": "browser", "headless": true },
+    { "type": "setupApp", "username": "admin" },
+    { "type": "clickText", "text": "发帖" },
+    { "type": "sleep", "ms": 3000 },
+    { "type": "fillInput", "placeholder": "标题", "value": "跨行删除线测试-验证" },
+    { "type": "sleep", "ms": 300 },
+    { "type": "selectAntdOption", "label": "讨论", "nth": 0 },
+    { "type": "sleep", "ms": 300 },
+    { "type": "fillInput", "placeholder": "内容", "value": "~~跨行删除线\n测试~~", "isTextarea": true },
+    { "type": "sleep", "ms": 300 },
+    { "type": "clickText", "text": "提交" },
+    { "type": "sleep", "ms": 6000 },
+    { "type": "evaluate", "code": "(function(){ var el = document.querySelector('.post-detail-content'); if(!el) return 'no-content url:' + window.location.href; return 'dels:' + el.querySelectorAll('del').length + ' paras:' + el.querySelectorAll('p').length + ' brs:' + el.querySelectorAll('br').length; })()", "expect": "dels:1 paras:1 brs:1" }
+  ]
+}

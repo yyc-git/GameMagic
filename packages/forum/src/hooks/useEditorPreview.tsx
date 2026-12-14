@@ -1,6 +1,6 @@
 import React, { useState } from 'react';
 import { Modal } from 'antd';
-import { XMarkdown } from '@ant-design/x-markdown';
+import { MarkdownView } from '../components/common/MarkdownView';
 import { t, ForumLanguageKey } from '../i18n/useForumI18n';
 
 interface PreviewModalProps {
@@ -14,10 +14,7 @@ export function useEditorPreview() {
     const closePreview = () => setPreviewOpen(false);
 
     const PreviewModal = ({ content }: PreviewModalProps) => {
-        // Normalize line breaks for preview (same as submit normalization)
-        const normalizedContent = (content || '')
-            .replace(/\n/g, '\n\n')
-            .replace(/\n{3,}/g, '\n\n');
+        const isEmpty = (content || '').trim() === '';
         return (
             <Modal
                 title={t(ForumLanguageKey.EditorPreview)}
@@ -28,7 +25,7 @@ export function useEditorPreview() {
                 className="forum-editor-preview-modal"
             >
                 <div className="markdown-content">
-                    <XMarkdown>{normalizedContent || t(ForumLanguageKey.ContentPreviewEmpty)}</XMarkdown>
+                    {isEmpty ? <p>{t(ForumLanguageKey.ContentPreviewEmpty)}</p> : <MarkdownView content={content} />}
                 </div>
             </Modal>
         );
